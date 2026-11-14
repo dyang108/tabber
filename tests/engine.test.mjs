@@ -8,7 +8,7 @@ test('the supplied Count-row bass tab produces the right notes, pitches and rest
   assert.equal(tab.hasCount, true);
   assert.deepEqual(tab.notes.map(n => [n.beat, n.midi]), [[0,35],[1.5,30],[3.5,37],[5.5,39],[7,37],[8,35],[9.5,30],[11.5,37]]);
   assert.equal(noteName(tab.notes[0].midi), 'B1');
-  assert.ok(tab.notes.every(n => n.beat < 12), 'the last bar stays silent');
+  assert.ok(tab.notes.every(n => n.beat + n.duration <= 12), 'the last bar stays silent');
 });
 test('guitar, chords, two-digit frets, muted notes and articulation parse', () => {
   const guitar = parseTab(GUITAR_EXAMPLE);

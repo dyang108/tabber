@@ -75,10 +75,14 @@ export function parseTab(text, options = {}) {
   if (!notes.length) throw Error('Your tab has no notes yet. Add fret numbers (0–24) to hear it.');
   if (offset > 4096) throw Error('This tab is too long. Try a section of up to 1,024 bars.');
   notes.sort((a,b) => a.beat - b.beat || a.string - b.string);
+  const occupiedBars = new Set(notes.map(n => n.bar));
   const nextOnString = new Map();
   for (let i = notes.length - 1; i >= 0; i--) {
     const next = nextOnString.get(notes[i].string);
     notes[i].duration = Math.max(.12, Math.min(next ? next.beat - notes[i].beat : offset - notes[i].beat, detected === 'bass' ? 2 : 4));
+    // A completely empty measure is a rest, including the final bar of the supplied riff.
+    const followingBar = Math.floor(notes[i].beat / 4) + 1;
+    if (!occupiedBars.has(followingBar)) notes[i].duration = Math.min(notes[i].duration, followingBar * 4 - notes[i].beat);
     nextOnString.set(notes[i].string, notes[i]);
   }
   return { notes, beats: offset, bars: offset / 4, detected, stringCount, labels: blocks[0].rows.map(r => r.label), hasCount, measures };
@@ -87,7 +91,7 @@ export function parseTab(text, options = {}) {
 export function makePluck(context, midi, duration, instrument, tone, muted = false) {
   const rate = context.sampleRate;
   const frequency = 440 * 2 ** ((midi - 69) / 12);
-  const length = Math.ceil(rate * Math.min(duration + .25, 8));
+  const length = Math.ceil(rate * Math.max(.06, Math.min(duration, 8)));
   const buffer = context.createBuffer(1, length, rate);
   const data = buffer.getChannelData(0);
   const delay = rate / frequency;

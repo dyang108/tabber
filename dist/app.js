@@ -1,4 +1,4 @@
-import { BASS_EXAMPLE, GUITAR_EXAMPLE, parseTab, noteName, audioBus, scheduleNote, encodeWav } from './engine.js';
+import { BASS_EXAMPLE, GUITAR_EXAMPLE, parseTab, noteName, noteKey, audioBus, scheduleNote, encodeWav } from './engine.js';
 
 const $ = id => document.getElementById(id);
 const all = selector => [...document.querySelectorAll(selector)];
@@ -10,17 +10,19 @@ A|2-------2-------5-------7-------|2-------2-------7-------5-------|
 E|0-------0-------3-------5-------|0-------0-------5-------3-------|`;
 const examples = {
   bass: { text: BASS_EXAMPLE, name: 'A little low end', instrument: 'bass', tone: 'warm' },
-  guitar: { text: GUITAR_EXAMPLE, name: 'Sunday strings', instrument: 'guitar', tone: 'bright' },
+  guitar: { text: GUITAR_EXAMPLE, name: 'Sunday strings', instrument: 'guitar', tone: 'acoustic' },
   power: { text: POWER_EXAMPLE, name: 'Make some noise', instrument: 'guitar', tone: 'drive' }
 };
-const state = { instrument: 'bass', tone: 'warm', tempo: 96, volume: .7, tuning: 'standard', loop: false, metronome: false };
+const state = { instrument: 'bass', tone: 'warm', tempo: 96, volume: .7, tuning: 'standard', capo: 'auto', loop: false, metronome: false, durations: {} };
 let parsed, context, bus, running = false, pausedBeat = 0, anchor = 0, nextNote = 0, cycle = 0, nextClick = 0;
 let interval, animation, saveTimer, toastTimer, previousDetected, loadingAudio = false;
 const sources = new Set();
 let noteElements = [];
+let scrubbing = null, playbackRequest = 0;
+let lengthDrag = null;
 const secondsPerBeat = () => 60 / state.tempo;
 const time = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
-const getPosition = () => running ? Math.max(0, (context.currentTime - anchor) / secondsPerBeat()) : pausedBeat;
+const getPosition = () => running ? Math.max(pausedBeat, (context.currentTime - anchor) / secondsPerBeat()) : pausedBeat;
 const currentBeat = () => parsed ? (state.loop && running ? getPosition() % parsed.beats : Math.min(getPosition(), parsed.beats)) : 0;
 const setFill = input => input.style.setProperty('--fill', `${(Number(input.value) - Number(input.min)) / (Number(input.max) - Number(input.min)) * 100}%`);
 
@@ -51,10 +53,10 @@ function updateInstrument() {
   $('detected-badge').textContent = parsed?.detected === state.instrument ? 'AUTO-DETECTED' : 'CUSTOM VOICE';
 }
 function syncControls() {
-  $('tone').value = state.tone; $('tuning').value = state.tuning;
+  $('tone').value = state.tone; $('tuning').value = state.tuning; $('capo').value = state.capo;
   $('tempo').value = state.tempo; $('tempo-range').value = state.tempo;
   $('volume').value = state.volume * 100;
-  $('tone-description').textContent = { warm: 'A full, mellow pluck. Right in the pocket.', bright: 'A crisp attack, with a little extra sparkle.', drive: 'A gritty edge. Give that riff some character.' }[state.tone];
+  $('tone-description').textContent = { clean: 'A clear, balanced electric tone.', acoustic: 'A natural pluck with a warm, woody body.', warm: 'A full, mellow pluck. Right in the pocket.', bright: 'A crisp attack, with a little extra sparkle.', drive: 'A gritty edge. Give that riff some character.' }[state.tone];
   for (const name of ['loop', 'metronome']) {
     $(name).classList.toggle('active', state[name]); $(name).setAttribute('aria-pressed', state[name]);
   }
@@ -64,32 +66,33 @@ function syncControls() {
 function parse() {
   stop(); updateLines();
   try {
-    parsed = parseTab($('tab-input').value, { tuning: state.tuning });
+    parsed = parseTab($('tab-input').value, { tuning: state.tuning, capo: state.capo, durations: state.durations });
     if (previousDetected !== parsed.detected) state.instrument = parsed.detected;
     previousDetected = parsed.detected;
     $('parse-status').innerHTML = '<span class="status-dot"></span> Tab looks good';
     $('parse-status').parentElement.classList.remove('error');
-    $('tab-meta').textContent = `${parsed.stringCount} strings · ${parsed.bars} bars · ${state.tuning === 'drop-d' ? 'Drop D' : 'As written'}`;
-    $('rhythm-label').textContent = parsed.hasCount ? 'Count row sets the rhythm' : 'Spacing sets the rhythm · 4 beats per bar';
+    $('tab-meta').textContent = `${parsed.stringCount} strings · ${parsed.bars} bars · ${state.tuning === 'drop-d' ? 'Drop D' : 'As written'} · ${parsed.capo ? `Capo ${parsed.capo}` : 'No capo'}`;
+    $('rhythm-label').textContent = `${parsed.hasCount ? 'Count row sets the rhythm' : 'Spacing sets the rhythm'} · ${parsed.meter}`;
     $('notes-label').textContent = `${parsed.notes.length} notes, one good idea.`;
-    $('play').disabled = false; $('export').disabled = false; $('seek').disabled = false;
+    $('play').disabled = false; $('export').disabled = false; $('seek').disabled = false; $('roll-seek').disabled = false;
     $('total-time').textContent = time(parsed.beats * secondsPerBeat());
     drawRoll(); updateInstrument(); updatePosition();
   } catch (error) {
     parsed = null;
     const status = $('parse-status'); status.textContent = error.message;
     status.parentElement.classList.add('error'); $('tab-meta').textContent = '';
-    $('play').disabled = true; $('export').disabled = true; $('seek').disabled = true;
+    $('play').disabled = true; $('export').disabled = true; $('seek').disabled = true; $('roll-seek').disabled = true;
     $('bar-labels').replaceChildren(); $('string-lines').replaceChildren(); $('note-layer').replaceChildren();
     $('playhead').style.display = 'none'; $('notes-label').textContent = 'Your next riff starts here.';
     $('rhythm-label').textContent = 'Add a tab to get started';
     $('total-time').textContent = '0:00'; $('position-label').textContent = 'NO TAB YET';
     noteElements = [];
+    $('reset-lengths').disabled = true;
   }
 }
 function drawRoll() {
   const roll = $('note-roll');
-  roll.style.minWidth = `${Math.max(500, parsed.bars * 135)}px`;
+  roll.style.minWidth = `${Math.max(500, parsed.beats * 64)}px`;
   const rowGap = parsed.stringCount === 6 ? 23 : 29;
   roll.style.height = `${45 + parsed.stringCount * rowGap}px`;
   $('bar-labels').replaceChildren(...Array.from({ length: parsed.bars }, (_, i) => {
@@ -100,14 +103,80 @@ function drawRoll() {
     const text = document.createElement('span'); text.className = 'string-label'; text.textContent = label; line.append(text); return line;
   }));
   noteElements = parsed.notes.map(note => {
-    const el = document.createElement('button'); el.className = 'fret-note'; el.textContent = note.muted ? 'x' : note.fret;
+    const el = document.createElement('div'); el.className = 'fret-note';
     el.style.left = `${note.beat / parsed.beats * 100}%`; el.style.top = `${43 + note.string * rowGap}px`;
-    el.style.width = `max(24px, ${Math.min(note.duration * .73 / parsed.beats * 100, 8)}%)`;
-    el.title = `${noteName(note.midi)} · ${parsed.labels[note.string]} string · fret ${note.fret} · bar ${note.bar + 1}`;
-    el.setAttribute('aria-label', `Preview ${noteName(note.midi)}, fret ${note.fret}`);
-    el.addEventListener('click', () => previewNote(note)); return el;
+    const preview = document.createElement('button'); preview.className = 'fret-preview'; preview.textContent = note.muted ? 'x' : note.fret;
+    preview.setAttribute('aria-label', `Preview ${noteName(note.midi)}, fret ${note.fret}`);
+    preview.addEventListener('click', () => previewNote(note));
+    const handle = document.createElement('span'); handle.className = 'fret-resize'; handle.tabIndex = 0;
+    handle.setAttribute('role', 'slider'); handle.setAttribute('aria-label', `${noteName(note.midi)} length, string ${parsed.labels[note.string]}, beat ${note.beat + 1}`);
+    handle.setAttribute('aria-orientation', 'horizontal');
+    handle.title = 'Drag to resize · arrow keys adjust by ¼ beat · Shift adjusts by 1 beat';
+    el.append(preview); el.append(handle);
+    handle.addEventListener('pointerdown', event => beginLengthDrag(event, note, el, handle));
+    handle.addEventListener('pointermove', moveLengthDrag);
+    handle.addEventListener('pointerup', event => endLengthDrag(event));
+    handle.addEventListener('pointercancel', event => endLengthDrag(event, true));
+    handle.addEventListener('lostpointercapture', event => endLengthDrag(event, true));
+    handle.addEventListener('keydown', event => {
+      if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key)) return;
+      event.preventDefault(); event.stopPropagation();
+      const resume = running || loadingAudio; pause();
+      const maximum = maxNoteLength(note);
+      const delta = (['ArrowLeft','ArrowDown'].includes(event.key) ? -1 : 1) * (event.shiftKey ? 1 : .25);
+      note.duration = clampNoteLength(note, event.key === 'Home' ? .25 : event.key === 'End' ? maximum : note.duration + delta);
+      state.durations[noteKey(note)] = note.duration;
+      updateNoteLength(note, el, handle); $('note-length-status').textContent = `${noteName(note.midi)} · ${note.duration} beats`; save();
+      if (resume) play();
+    });
+    updateNoteLength(note, el, handle); return el;
   });
   $('note-layer').replaceChildren(...noteElements); $('playhead').style.display = '';
+  $('note-length-status').textContent = 'Drag a note’s right edge to change its length. Click its fret to preview.';
+  $('reset-lengths').disabled = !Object.keys(state.durations).length;
+}
+
+function maxNoteLength(note) {
+  const next = parsed.notes.find(candidate => candidate.string === note.string && candidate.beat > note.beat);
+  return Math.max(.25, (next?.beat ?? parsed.beats) - note.beat);
+}
+function clampNoteLength(note, value) { return Math.min(maxNoteLength(note), Math.max(.25, Math.round(value * 4) / 4)); }
+function updateNoteLength(note, element, handle) {
+  element.style.width = `max(14px, calc(${note.duration / parsed.beats * 100}% - 2px))`;
+  element.title = `${noteName(note.midi)} · ${parsed.labels[note.string]} string · fret ${note.fret} · bar ${note.bar + 1} · ${note.duration} beats`;
+  handle.setAttribute('aria-valuemin', '.25'); handle.setAttribute('aria-valuemax', maxNoteLength(note));
+  handle.setAttribute('aria-valuenow', note.duration); handle.setAttribute('aria-valuetext', `${note.duration} beats`);
+  element.classList.toggle('custom-length', Object.hasOwn(state.durations, noteKey(note)));
+  $('reset-lengths').disabled = !Object.keys(state.durations).length;
+}
+function beginLengthDrag(event, note, element, handle) {
+  if (event.button !== 0 || lengthDrag || scrubbing) return;
+  event.preventDefault(); event.stopPropagation();
+  const resume = running || loadingAudio; pause();
+  lengthDrag = { note, element, handle, pointer: event.pointerId, startX: event.clientX, duration: note.duration, resume, moved: false,
+    pixelsPerBeat: $('note-roll').getBoundingClientRect().width / parsed.beats };
+  handle.setPointerCapture(event.pointerId); handle.focus({ preventScroll: true });
+  element.classList.add('resizing');
+  $('note-length-status').textContent = `${noteName(note.midi)} · ${note.duration} beats · drag left or right to resize`;
+}
+function moveLengthDrag(event) {
+  if (!lengthDrag || event.pointerId !== lengthDrag.pointer) return;
+  const drag = lengthDrag, delta = event.clientX - drag.startX;
+  if (!drag.moved && Math.abs(delta) < 3) return;
+  drag.moved = true;
+  drag.note.duration = clampNoteLength(drag.note, drag.duration + delta / drag.pixelsPerBeat);
+  updateNoteLength(drag.note, drag.element, drag.handle);
+  $('note-length-status').textContent = `${noteName(drag.note.midi)} · ${drag.note.duration} beats · snaps to ¼ beat`;
+}
+function endLengthDrag(event, cancel = false) {
+  if (!lengthDrag || (event && event.pointerId !== lengthDrag.pointer)) return;
+  const drag = lengthDrag; lengthDrag = null; drag.element.classList.remove('resizing');
+  if (cancel || !drag.moved) drag.note.duration = drag.duration;
+  else { state.durations[noteKey(drag.note)] = drag.note.duration; save(); }
+  updateNoteLength(drag.note, drag.element, drag.handle);
+  $('note-length-status').textContent = `${noteName(drag.note.midi)} · ${drag.note.duration} beats${cancel ? ' · resize canceled' : ''}`;
+  if (drag.handle.hasPointerCapture(drag.pointer)) drag.handle.releasePointerCapture(drag.pointer);
+  if (!cancel && drag.resume) play();
 }
 async function ensureAudio() {
   const Audio = window.AudioContext || window.webkitAudioContext;
@@ -125,7 +194,7 @@ function silence() {
 async function previewNote(note) {
   try {
     await ensureAudio(); const previewBus = makeBus();
-    const source = scheduleNote(context, previewBus, { ...note, duration: .8 }, context.currentTime, secondsPerBeat(), state);
+    const source = scheduleNote(context, previewBus, note, context.currentTime, secondsPerBeat(), state);
     track(source); source.onended = () => { sources.delete(source); previewBus.gain.disconnect(); };
   } catch (error) { toast(error.message); }
 }
@@ -155,7 +224,7 @@ function schedule() {
     while (anchor + nextClick * spb < horizon) {
       if (!state.loop && nextClick >= parsed.beats) break;
       const when = anchor + nextClick * spb;
-      if (when >= context.currentTime) click(when, nextClick % 4 === 0);
+      if (when >= context.currentTime) click(when, nextClick % parsed.beatsPerBar === 0);
       nextClick++;
     }
   } else nextClick = Math.ceil(getPosition());
@@ -169,11 +238,14 @@ function updatePlayButton() {
 function updatePosition() {
   if (!parsed) return;
   const beat = currentBeat();
-  $('seek').value = beat / parsed.beats * 1000; setFill($('seek'));
+  for (const id of ['seek', 'roll-seek']) {
+    $(id).value = beat / parsed.beats * 1000; setFill($(id));
+    $(id).setAttribute('aria-valuetext', `${time(beat * secondsPerBeat())} of ${time(parsed.beats * secondsPerBeat())}`);
+  }
   $('current-time').textContent = time(beat * secondsPerBeat());
-  $('position-label').textContent = `BAR ${Math.min(parsed.bars, Math.floor(beat / 4) + 1)} / ${parsed.bars}`;
+  $('position-label').textContent = `BAR ${Math.min(parsed.bars, Math.floor(beat / parsed.beatsPerBar) + 1)} / ${parsed.bars}`;
   $('playhead').style.left = `${beat / parsed.beats * 100}%`;
-  noteElements.forEach((el, i) => el.classList.toggle('sounding', running && parsed.notes[i].beat <= beat && beat < parsed.notes[i].beat + Math.min(parsed.notes[i].duration, .65)));
+  noteElements.forEach((el, i) => el.classList.toggle('sounding', running && parsed.notes[i].beat <= beat && beat < parsed.notes[i].beat + parsed.notes[i].duration));
 }
 function frame() {
   if (!running) return;
@@ -185,28 +257,33 @@ function frame() {
   animation = requestAnimationFrame(frame);
 }
 async function play() {
-  if (!parsed || loadingAudio || running) return;
+  window.dispatchEvent(new Event('tabber-play'));
+  if (!parsed || running) return;
   loadingAudio = true;
+  const request = ++playbackRequest;
   try {
     await ensureAudio();
-    if (!parsed) return;
+    if (!parsed || request !== playbackRequest) return;
     if (pausedBeat >= parsed.beats - .001) pausedBeat = 0;
     bus = makeBus(); anchor = context.currentTime + .06 - pausedBeat * secondsPerBeat();
     nextNote = parsed.notes.findIndex(n => n.beat >= pausedBeat - .001);
     if (nextNote < 0) nextNote = parsed.notes.length;
     cycle = 0; nextClick = Math.ceil(pausedBeat);
     running = true; updatePlayButton(); schedule(); interval = setInterval(schedule, 35); frame();
-  } catch (error) { toast(error.message); } finally { loadingAudio = false; }
+  } catch (error) { toast(error.message); } finally { if (request === playbackRequest) loadingAudio = false; }
 }
 function pause() {
+  playbackRequest++; loadingAudio = false;
   if (!running) return;
   pausedBeat = currentBeat(); running = false; silence(); updatePlayButton(); updatePosition();
 }
 function stop() {
+  endLengthDrag(null, true);
+  playbackRequest++; loadingAudio = false; scrubbing = null; $('note-roll').classList.remove('scrubbing');
   running = false; pausedBeat = 0; silence(); updatePlayButton(); updatePosition();
 }
 function seek(beat) {
-  const wasRunning = running; pause(); pausedBeat = beat; updatePosition(); if (wasRunning) play();
+  const wasRunning = running; pause(); pausedBeat = Math.max(0, Math.min(beat, parsed?.beats || 0)); updatePosition(); if (wasRunning) play();
 }
 function changeSound(action) {
   const wasRunning = running; pause(); action(); syncControls(); save(); if (wasRunning) play();
@@ -214,18 +291,50 @@ function changeSound(action) {
 
 $('play').addEventListener('click', () => running ? pause() : play());
 $('stop').addEventListener('click', stop); $('restart').addEventListener('click', () => seek(0));
-$('seek').addEventListener('input', event => { if (parsed) seek(Number(event.target.value) / 1000 * parsed.beats); });
-$('tab-input').addEventListener('input', () => { parse(); save(); all('[data-example]').forEach(el => el.classList.remove('active')); });
+// Pause once per drag so repeated pointer moves never race audio restarts.
+function beginScrub(event) {
+  if (!parsed || event.button !== 0 || scrubbing || lengthDrag) return;
+  scrubbing = { resume: running || loadingAudio, pointerId: event.pointerId };
+  pause(); $('note-roll').classList.add('scrubbing');
+}
+function endScrub(event) {
+  if (!scrubbing || event.pointerId !== scrubbing.pointerId) return;
+  const resume = scrubbing.resume; scrubbing = null; $('note-roll').classList.remove('scrubbing');
+  if (resume && parsed && pausedBeat < parsed.beats) play();
+}
+for (const id of ['seek', 'roll-seek']) {
+  $(id).addEventListener('pointerdown', beginScrub);
+  $(id).addEventListener('input', event => { if (parsed) seek(Number(event.target.value) / 1000 * parsed.beats); });
+}
+window.addEventListener('pointerup', endScrub);
+window.addEventListener('pointercancel', endScrub);
+window.addEventListener('blur', () => { endLengthDrag(null, true); scrubbing = null; $('note-roll').classList.remove('scrubbing'); pause(); });
+const roll = $('note-roll');
+let rollPointer = null;
+function scrubRoll(event) {
+  if (!parsed) return;
+  const bounds = roll.getBoundingClientRect();
+  seek((event.clientX - bounds.left) / bounds.width * parsed.beats);
+}
+roll.addEventListener('pointerdown', event => {
+  if (!parsed || event.button !== 0 || event.target.closest('.fret-note, button, input')) return;
+  event.preventDefault(); beginScrub(event);
+  rollPointer = event.pointerId; roll.setPointerCapture(event.pointerId); scrubRoll(event);
+});
+roll.addEventListener('pointermove', event => { if (event.pointerId === rollPointer && scrubbing) scrubRoll(event); });
+roll.addEventListener('lostpointercapture', event => { rollPointer = null; endScrub(event); });
+$('tab-input').addEventListener('input', () => { state.durations = {}; parse(); save(); all('[data-example]').forEach(el => el.classList.remove('active')); });
 $('tab-input').addEventListener('scroll', event => { $('line-numbers').scrollTop = event.target.scrollTop; });
 $('tab-input').addEventListener('keydown', event => {
   if (event.key === 'Tab') {
     event.preventDefault(); const input = event.target;
-    input.setRangeText('    ', input.selectionStart, input.selectionEnd, 'end'); parse(); save();
+    input.setRangeText('    ', input.selectionStart, input.selectionEnd, 'end'); state.durations = {}; parse(); save();
   }
 });
 $('session-name').addEventListener('input', save);
 all('[data-instrument]').forEach(button => button.addEventListener('click', () => changeSound(() => { state.instrument = button.dataset.instrument; })));
 $('tone').addEventListener('change', event => changeSound(() => { state.tone = event.target.value; }));
+$('capo').addEventListener('change', event => { state.capo = event.target.value; parse(); save(); });
 $('tuning').addEventListener('change', event => { state.tuning = event.target.value; parse(); save(); });
 function tempo(value) {
   if (!Number.isFinite(value)) return;
@@ -245,13 +354,13 @@ $('mute').addEventListener('click', () => { if (state.volume) { beforeMute = sta
 all('[data-example]').forEach(button => button.addEventListener('click', () => {
   const example = examples[button.dataset.example]; stop();
   $('tab-input').value = example.text; $('session-name').value = example.name;
-  state.instrument = example.instrument; state.tone = example.tone; state.tuning = 'standard';
+  state.instrument = example.instrument; state.tone = example.tone; state.tuning = 'standard'; state.capo = 'auto'; state.durations = {};
   parse(); syncControls(); save();
   all('[data-example]').forEach(el => el.classList.toggle('active', el === button));
   toast(`${example.name} is ready to play.`);
 }));
 $('new-session').addEventListener('click', () => {
-  stop(); $('session-name').value = 'Untitled session';
+  stop(); state.capo = 'auto'; state.durations = {}; syncControls(); $('session-name').value = 'Untitled session';
   $('tab-input').value = 'G|--------------------------------|\nD|--------------------------------|\nA|--------------------------------|\nE|--------------------------------|';
   all('[data-example]').forEach(el => el.classList.remove('active')); parse(); save(); $('tab-input').focus(); toast('A fresh start. Paste a tab or add some notes.');
 });
@@ -269,7 +378,7 @@ $('file-input').addEventListener('change', async event => {
   try {
     const text = await file.text();
     if (text.includes('\0')) throw Error('Please import a plain-text .txt or .tab file.');
-    stop(); $('tab-input').value = text; $('session-name').value = file.name.replace(/\.[^.]+$/, '');
+    stop(); state.durations = {}; $('tab-input').value = text; $('session-name').value = file.name.replace(/\.[^.]+$/, '');
     all('[data-example]').forEach(el => el.classList.remove('active')); parse(); save(); toast(`${file.name} imported.`);
   } catch (error) { toast(error.message); }
   event.target.value = '';
@@ -281,7 +390,7 @@ $('export').addEventListener('click', async () => {
   const duration = parsed.beats * secondsPerBeat() + .5;
   if (duration > 600) { toast('Export a section under 10 minutes to keep rendering smooth.'); return; }
   const button = $('export'); button.disabled = true; button.textContent = 'Rendering…';
-  const snapshot = { ...state }, tab = parsed, spb = secondsPerBeat(), name = $('session-name').value;
+  const snapshot = { ...state }, tab = { ...parsed, notes: parsed.notes.map(note => ({ ...note })) }, spb = secondsPerBeat(), name = $('session-name').value;
   try {
     await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 30)));
     const offline = new Offline(1, Math.ceil(duration * 44100), 44100);
@@ -302,7 +411,7 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
     stop(); document.querySelector('.editor-card').classList.remove('expanded'); return;
   }
-  if (event.code === 'Space' && !['INPUT','TEXTAREA','SELECT','BUTTON'].includes(document.activeElement.tagName) && !$('help-dialog').open) {
+  if (event.code === 'Space' && !$('tab-workspace').hidden && !['INPUT','TEXTAREA','SELECT','BUTTON'].includes(document.activeElement.tagName) && !$('help-dialog').open) {
     event.preventDefault(); running ? pause() : play();
   }
 });
@@ -314,14 +423,27 @@ try {
     $('tab-input').value = saved.text;
     if (typeof saved.name === 'string') $('session-name').value = saved.name.slice(0,60);
     if (['bass','guitar'].includes(saved.instrument)) state.instrument = saved.instrument;
-    if (['warm','bright','drive'].includes(saved.tone)) state.tone = saved.tone;
+    if (['warm','bright','drive','clean','acoustic'].includes(saved.tone)) state.tone = saved.tone;
     if (Number.isFinite(saved.tempo)) state.tempo = Math.max(40,Math.min(220,saved.tempo));
     if (Number.isFinite(saved.volume)) state.volume = Math.max(0,Math.min(1,saved.volume));
     if (['standard','drop-d'].includes(saved.tuning)) state.tuning = saved.tuning;
+    if (saved.capo === 'auto' || /^(?:[0-9]|1[0-2])$/.test(String(saved.capo))) state.capo = String(saved.capo);
     state.loop = saved.loop === true; state.metronome = saved.metronome === true;
+    if (saved.durations && typeof saved.durations === 'object' && !Array.isArray(saved.durations)) {
+      state.durations = Object.fromEntries(Object.entries(saved.durations).filter(([key,value]) => /^\d+:\d+(?:\.\d+)?:(?:\d+|x)$/.test(key) && Number.isFinite(value) && value >= .25 && value <= 4096));
+    }
     try { previousDetected = parseTab(saved.text).detected; } catch { /* invalid draft is preserved */ }
     all('[data-example]').forEach(el => el.classList.toggle('active', examples[el.dataset.example].text === saved.text));
   }
 } catch { /* private browsing may disable device storage */ }
 syncControls(); parse(); syncControls();
 window.addEventListener('pagehide', stop);
+
+window.addEventListener('writer-activate', stop);
+$('reset-lengths').addEventListener('click', () => { state.durations = {}; parse(); save(); toast('Custom length changes cleared.'); });
+window.addEventListener('writer-to-tab', event => {
+  stop(); state.durations = {}; state.tempo = event.detail.tempo; state.instrument = 'guitar'; state.tone = 'acoustic'; state.tuning = 'standard'; state.capo = '0';
+  $('tab-input').value = event.detail.text; $('session-name').value = 'Guitar idea';
+  all('[data-example]').forEach(el => el.classList.remove('active'));
+  parse(); syncControls(); save(); toast('Your guitar tab is ready, with your chosen fingerings and note lengths.');
+});

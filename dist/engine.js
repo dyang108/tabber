@@ -13,8 +13,18 @@ E|--------------------------------|--------------------------------|3-----------
 const BASES = { guitar: [64, 59, 55, 50, 45, 40], bass: [43, 38, 33, 28] };
 const NOTE_CLASS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 export const noteName = midi => ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][midi % 12] + (Math.floor(midi / 12) - 1);
+export const noteKey = note => `${note.string}:${note.beat}:${note.muted ? 'x' : note.fret}`;
 
 export function parseTab(text, options = {}) {
+  const meter = text.match(/^\s*Time signature:\s*(4\/4|3\/4|6\/8)\s*$/im)?.[1] || '4/4';
+  const [numerator, denominator] = meter.split('/').map(Number);
+  const beatsPerBar = numerator * 4 / denominator;
+  const writtenDurations = Object.fromEntries([...text.matchAll(/^\s*Length\s+(\d+:\d+(?:\.\d+)?:(?:\d+|x))\s*=\s*(\d+(?:\.\d+)?)\s*$/gm)].map(match => [match[1], Number(match[2])]));
+  // Frets are relative to the capo; tuning still describes the open strings.
+  const capoMarking = text.match(/^\s*capo\b\s*(?::|=|-)?\s*(?:(?:on|at)\s+)?(?:fret\s+)?(\d+(?:st|nd|rd|th)?|no(?:ne)?|off)\b/im);
+  const writtenCapo = capoMarking && /^\d/.test(capoMarking[1]) ? parseInt(capoMarking[1], 10) : 0;
+  const capo = options.capo === undefined || options.capo === 'auto' ? writtenCapo : Number(options.capo);
+  if (!Number.isInteger(capo) || capo < 0 || capo > 12) throw Error('Capo must be a fret from 0 to 12.');
   const blocks = [];
   let rows = [], count = null, currentCount = null;
   const flush = () => { if (rows.length) blocks.push({ rows, count: currentCount }); rows = []; currentCount = null; };
@@ -47,7 +57,7 @@ export function parseTab(text, options = {}) {
       const countBar = block.count?.[bar] || '';
       const ticks = [...countBar.matchAll(/[1-9e&a]/g)].map(m => m.index);
       if (ticks.length >= 4) hasCount = true;
-      measures.push({ index: offset / 4, start: offset, width });
+      measures.push({ index: offset / beatsPerBar, start: offset, width });
       for (let string = 0; string < stringCount; string++) {
         const row = block.rows[string];
         const pc = (NOTE_CLASS[row.label[0].toUpperCase()] + (row.label.includes('#') ? 1 : row.label.includes('b') ? -1 : 0) + 12) % 12;
@@ -58,18 +68,18 @@ export function parseTab(text, options = {}) {
         for (const match of row.bars[bar].matchAll(/\d{1,2}|[xX]/g)) {
           const fret = /x/i.test(match[0]) ? 0 : Number(match[0]);
           if (fret > 24) throw Error(`Fret ${fret} is outside the supported range (0–24).`);
-          let beat = match.index / width * 4;
+          let beat = match.index / width * beatsPerBar;
           if (ticks.length >= 4) {
             // Count text and string dashes can use different column widths.
             const position = match.index / width * Math.max(countBar.length, 1);
             const closest = ticks.reduce((best, tick, i) => Math.abs(tick - position) < Math.abs(ticks[best] - position) ? i : best, 0);
-            beat = closest / ticks.length * 4;
+            beat = closest / ticks.length * beatsPerBar;
           } else beat = Math.round(beat * 4) / 4;
           const preceding = row.bars[bar][match.index - 1] || '';
-          notes.push({ beat: offset + beat, midi: base + fret, fret, string, bar: offset / 4, muted: /x/i.test(match[0]), technique: /[hHpP]/.test(preceding) ? 'legato' : /[\/\\]/.test(preceding) ? 'slide' : 'pluck' });
+          notes.push({ beat: offset + beat, midi: base + capo + fret, fret, string, bar: offset / beatsPerBar, muted: /x/i.test(match[0]), technique: /[hHpP]/.test(preceding) ? 'legato' : /[\/\\]/.test(preceding) ? 'slide' : 'pluck' });
         }
       }
-      offset += 4;
+      offset += beatsPerBar;
     }
   }
   if (!notes.length) throw Error('Your tab has no notes yet. Add fret numbers (0–24) to hear it.');
@@ -81,11 +91,18 @@ export function parseTab(text, options = {}) {
     const next = nextOnString.get(notes[i].string);
     notes[i].duration = Math.max(.12, Math.min(next ? next.beat - notes[i].beat : offset - notes[i].beat, detected === 'bass' ? 2 : 4));
     // A completely empty measure is a rest, including the final bar of the supplied riff.
-    const followingBar = Math.floor(notes[i].beat / 4) + 1;
-    if (!occupiedBars.has(followingBar)) notes[i].duration = Math.min(notes[i].duration, followingBar * 4 - notes[i].beat);
+    const followingBar = Math.floor(notes[i].beat / beatsPerBar) + 1;
+    if (!occupiedBars.has(followingBar)) notes[i].duration = Math.min(notes[i].duration, followingBar * beatsPerBar - notes[i].beat);
+    const writtenLength = options.durations?.[noteKey(notes[i])] ?? writtenDurations[noteKey(notes[i])];
+    if (Number.isFinite(writtenLength) && writtenLength >= .25) {
+      // A deliberate length may sustain through an otherwise empty bar, but
+      // must end before the next attack on this string or the score's end.
+      const available = (next?.beat ?? offset) - notes[i].beat;
+      if (available > 0) notes[i].duration = Math.min(available, Math.max(.25, Math.round(writtenLength * 4) / 4));
+    }
     nextOnString.set(notes[i].string, notes[i]);
   }
-  return { notes, beats: offset, bars: offset / 4, detected, stringCount, labels: blocks[0].rows.map(r => r.label), hasCount, measures };
+  return { notes, beats: offset, bars: offset / beatsPerBar, beatsPerBar, meter, detected, stringCount, labels: blocks[0].rows.map(r => r.label), hasCount, measures, capo };
 }
 
 export function makePluck(context, midi, duration, instrument, tone, muted = false) {
@@ -100,7 +117,7 @@ export function makePluck(context, midi, duration, instrument, tone, muted = fal
   let seed = midi * 12345 + 42;
   const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 * 2 - 1; };
   for (let i = 0; i < size; i++) ring[i] = rand();
-  const damping = tone === 'bright' ? .998 : tone === 'drive' ? .997 : .992;
+  const damping = { warm: .992, bright: .998, drive: .997, clean: .996, acoustic: .994 }[tone] ?? .992;
   for (let i = 0; i < length; i++) {
     const pos = i % size;
     const read = ((i - delay) % size + size) % size;
@@ -111,8 +128,16 @@ export function makePluck(context, midi, duration, instrument, tone, muted = fal
     ring[pos] = value;
     const time = i / rate;
     const body = instrument === 'bass' ? Math.sin(2 * Math.PI * frequency * time) * Math.exp(-time * 2.1) * .35 : 0;
+    // A neutral electric fundamental versus a woody, resonant acoustic body.
+    const cleanBody = tone === 'clean' ? Math.sin(2 * Math.PI * frequency * time) * Math.exp(-time * 1.8) * .18 : 0;
+    const acousticBody = tone === 'acoustic' ? (
+      Math.sin(2 * Math.PI * frequency * time) * Math.exp(-time * 2.4) * .22 +
+      Math.sin(4 * Math.PI * frequency * time) * Math.exp(-time * 4.5) * .1 +
+      Math.sin(2 * Math.PI * 190 * time) * Math.exp(-time * 18) * .06 +
+      Math.sin(2 * Math.PI * 370 * time) * Math.exp(-time * 22) * .035
+    ) : 0;
     const envelope = Math.min(1, time / .003) * Math.min(1, (length - i) / (rate * .055)) * (muted ? Math.exp(-time * 45) : 1);
-    let sample = (value * .8 + body) * envelope;
+    let sample = (value * (tone === 'clean' ? .6 : .8) + body + cleanBody + acousticBody) * envelope;
     if (tone === 'drive') sample = Math.tanh(sample * 3) * .65;
     data[i] = sample;
   }
@@ -121,8 +146,8 @@ export function makePluck(context, midi, duration, instrument, tone, muted = fal
 
 export function audioBus(context, volume = .65, instrument = 'bass', tone = 'warm') {
   const input = context.createGain(); input.gain.value = .55;
-  const body = context.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = instrument === 'bass' ? 140 : 240; body.Q.value = .8; body.gain.value = 3;
-  const filter = context.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = tone === 'bright' ? 9500 : tone === 'drive' ? 5800 : 3800;
+  const body = context.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = instrument === 'bass' ? 140 : 240; body.Q.value = .8; body.gain.value = tone === 'clean' ? 0 : tone === 'acoustic' ? 4 : 3;
+  const filter = context.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = ({ warm: 3800, bright: 9500, drive: 5800, clean: 8000, acoustic: 11000 }[tone] ?? 3800);
   const compressor = context.createDynamicsCompressor(); compressor.threshold.value = -12; compressor.ratio.value = 5;
   const gain = context.createGain(); gain.gain.value = volume;
   input.connect(body); body.connect(filter); filter.connect(compressor); compressor.connect(gain); gain.connect(context.destination);

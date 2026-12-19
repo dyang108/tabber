@@ -32,6 +32,24 @@ test('drop D, written tuning, and five-string bass preserve the low register', (
   const fiveString = parseTab(block + '\nB|0---|', { tuning: 'drop-d' });
   assert.deepEqual(fiveString.notes.map(n => n.midi), [26,23]);
 });
+test('capo markings transpose sounding pitches without changing written frets or timing', () => {
+  const original = parseTab(GUITAR_EXAMPLE);
+  for (const marking of ['Capo: 2', 'CAPO 2nd fret', 'Capo on 2nd fret', 'Capo at fret 2', 'Capo = 2']) {
+    const tab = parseTab(marking + '\n' + GUITAR_EXAMPLE);
+    assert.equal(tab.capo, 2, marking);
+    assert.deepEqual(tab.notes.map(n => [n.midi, n.fret, n.beat, n.duration]),
+      original.notes.map(n => [n.midi + 2, n.fret, n.beat, n.duration]));
+  }
+  assert.equal(parseTab('Capo: 2\n' + GUITAR_EXAMPLE, { capo: 'auto' }).capo, 2);
+  assert.equal(parseTab('Capo: 2\n' + GUITAR_EXAMPLE, { capo: '0' }).capo, 0);
+  assert.equal(parseTab('Capo: 2\n' + GUITAR_EXAMPLE, { capo: 5 }).capo, 5);
+  assert.equal(parseTab('Capo: none\n' + GUITAR_EXAMPLE).capo, 0);
+  assert.equal(parseTab(GUITAR_EXAMPLE, { capo: 12 }).notes[0].midi, original.notes[0].midi + 12);
+  assert.deepEqual(parseTab(BASS_EXAMPLE, { tuning: 'drop-d', capo: 2 }).notes.map(n => n.midi),
+    parseTab(BASS_EXAMPLE, { tuning: 'drop-d' }).notes.map(n => n.midi + 2));
+  for (const capo of [-1, 13, 2.5, 'invalid']) assert.throws(() => parseTab(GUITAR_EXAMPLE, { capo }), /Capo/);
+  assert.throws(() => parseTab('Capo: 13\n' + GUITAR_EXAMPLE), /Capo/);
+});
 test('invalid input yields actionable validation', () => {
   assert.throws(() => parseTab('not a tab'), /No tab found/);
   assert.throws(() => parseTab('E|0--|'), /complete/);
@@ -48,6 +66,17 @@ test('plucked-string synthesis produces finite, audible, distinct tones', () => 
   const bright = makePluck(context, 35, .7, 'bass', 'bright').getChannelData(0);
   assert.ok(warm.every(Number.isFinite)); assert.ok(warm.some(s => Math.abs(s) > .1));
   assert.notDeepEqual(warm, bright);
+  const clean = makePluck(context, 64, 1, 'guitar', 'clean').getChannelData(0);
+  const acoustic = makePluck(context, 64, 1, 'guitar', 'acoustic').getChannelData(0);
+  for (const samples of [clean, acoustic]) {
+    assert.ok(samples.every(Number.isFinite));
+    assert.ok(samples.some(s => Math.abs(s) > .1));
+    assert.ok(samples.every(s => Math.abs(s) < 1.5));
+    assert.equal(Math.abs(samples[0]), 0);
+    assert.ok(Math.abs(samples.at(-1)) < .001);
+  }
+  assert.notDeepEqual(clean, acoustic);
+  assert.notDeepEqual(clean, makePluck(context, 64, 1, 'guitar', 'bright').getChannelData(0));
   const guitar = makePluck(context, 64, 1, 'guitar', 'bright').getChannelData(0);
   // Scan the fundamental in a steady section, allowing small physical-model detuning.
   const magnitude = frequency => {

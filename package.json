@@ -7,6 +7,6 @@
     "dev": "node server.mjs",
     "start": "node server.mjs",
     "test": "node --test tests/*.test.mjs",
-    "build": "node --check dist/app.js && node --check dist/engine.js"
+    "build": "node --check dist/app.js && node --check dist/engine.js && node --check dist/transcription.js && node --check dist/writer.js && node --check dist/guitar-tabs.js"
   }
 }

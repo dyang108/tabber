@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {VoiceTracker,recordedNote,appendTake,midiFile,velocity} from '../dist/midi.js';
+import {VoiceTracker,recordedNote,appendTake,regionsFor,barsForBeat,overdubTarget,midiFile,velocity} from '../dist/midi.js';
 
 const settings={tempo:120,meter:'3/4',key:'C',correction:70,grid:.25,quantize:100,smoothing:60,bends:true};
 const frame=(midi,rms=.05)=>({frequency:440*2**((midi-69)/12),rms});
@@ -69,17 +69,31 @@ test('short hold responds to quick runs',()=>{
 
 test('successive recordings keep separate regions on the selected track',()=>{
   const track={notes:[]};
-  const first=appendTake(track,[{beat:0,duration:1.3,midi:60}],'a',0,1.4,16,settings);
+  const first=appendTake(track,[{beat:0,duration:1.3,midi:60}],'a',0,1.4,settings);
   assert.equal(first,1.5);
-  const next=appendTake(track,[{beat:first,duration:.75,midi:62}],'b',first,2.2,16,settings);
+  const next=appendTake(track,[{beat:first,duration:.75,midi:62}],'b',first,2.2,settings);
   assert.equal(next,2.25);
   assert.deepEqual(track.notes.map(n=>[n.region,n.beat]),[['a',0],['b',1.5]]);
-  assert.equal(appendTake(track,[], 'empty',next,3,16,settings),next);
+  assert.equal(appendTake(track,[], 'empty',next,3,settings),next);
   assert.equal(track.notes.length,2);
 });
-test('overdubs retain the cue point and earlier notes, regular takes wrap at the project end',()=>{
-  const track={notes:[{beat:4,duration:1,midi:60}]};
-  assert.equal(appendTake(track,[{beat:4,duration:1,midi:64}],'h',4,5,16,{...settings,overdub:true}),4);
-  assert.deepEqual(track.notes.map(n=>n.midi),[60,64]);
-  assert.equal(appendTake(track,[{beat:15,duration:1,midi:65}],'last',15,16,16,settings),0);
+test('overdub reuses the selected region, cue and original notes',()=>{
+  const track={notes:[{beat:4.25,leadIn:.25,duration:1,midi:60,region:'a'},{beat:8,duration:1,midi:65,region:'b'}]};
+  const target=overdubTarget(track,'a',8);
+  assert.equal(target.cue,4);
+  assert.equal(appendTake(track,[{beat:4.5,duration:1,midi:64}],target.id,target.cue,6,{...settings,overdub:true}),4);
+  assert.deepEqual(regionsFor(track).map(r=>r.notes.map(n=>n.midi)),[[60,64],[65]]);
+  assert.equal(overdubTarget(track,null,4).id,'a');
+  assert.equal(overdubTarget(track,null,8).id,'b');
+  assert.equal(overdubTarget(track,null,6),undefined);
+  assert.equal(overdubTarget({notes:[{beat:0,duration:1}]},null,0).id,0);
+});
+test('recording continues across the last grid line and grows beyond 32 bars',()=>{
+  const track={notes:[]};
+  const next=appendTake(track,[{beat:15,duration:1,midi:65}],'last',15,16,settings);
+  assert.equal(next,16);
+  assert.equal(barsForBeat(4,4,next),8);
+  assert.equal(barsForBeat(8,4,31.99),8);
+  assert.equal(barsForBeat(32,3,96),36);
+  assert.equal(barsForBeat(4,4,160),44);
 });

@@ -1,6 +1,6 @@
 import { KEYS, detectPitch, measureBeats, snap } from './transcription.js';
 import { noteName } from './engine.js';
-import { instruments, isDrum, pitch, velocity, VoiceTracker, recordedNote, appendTake, midiFile, bendMessage } from './midi.js';
+import { instruments, isDrum, pitch, velocity, VoiceTracker, recordedNote, appendTake, barsForBeat, regionOf, regionsFor, overdubTarget, midiFile, bendMessage } from './midi.js';
 
 const $=id=>document.getElementById('v'+id);
 const listen=(id,fn)=>$(id).addEventListener('click',fn);
@@ -15,7 +15,7 @@ let project={tracks:[makeTrack()],index:0,tempo:100,key:'C',bars:4,meter:'4/4',g
 try {
   const saved=JSON.parse(localStorage.getItem(storage));
   if(saved?.tracks?.length && saved.tracks.every(t=>Object.hasOwn(instruments,t.sound)&&Array.isArray(t.notes))
-    && [2,4,8,16,32].includes(saved.bars)&&['4/4','3/4','6/8'].includes(saved.meter)
+    && Number.isSafeInteger(saved.bars)&&saved.bars>0&&['4/4','3/4','6/8'].includes(saved.meter)
     && [.25,.5,1].includes(saved.grid)&&saved.tracks[saved.index]) project=saved;
 } catch { /* Start a fresh sketch if storage is inaccessible. */ }
 project.hold??=145;project.overdub??=false;
@@ -59,7 +59,7 @@ for(const id of fields){
   const el=$(id);
   el.oninput=()=>showValue(id);
   el.onchange=()=>{
-    const value=checkbox(el)?el.checked:id==='key'||id==='meter'?el.value:id==='tempo'?Math.max(40,Math.min(220,Math.round(+el.value))):+el.value;
+    const value=id==='bars'&&el.value==='more'?project.bars+4:checkbox(el)?el.checked:id==='key'||id==='meter'?el.value:id==='tempo'?Math.max(40,Math.min(220,Math.round(+el.value))):+el.value;
     const limit=(id==='bars'?value:project.bars)*(id==='meter'?measureBeats(value):bar());
     if(project.tracks.some(t=>t.notes.some(n=>n.beat+n.duration>limit+.00001))){
       status('Increase the bar count first so the loop can fit all notes.');render();return;
@@ -73,7 +73,7 @@ for(const id of fields){
       save();return;
     }
     edit(()=>project[id]=value);
-    if(id==='overdub')status(value?'Overdub on. Press R to add a harmony to the selected track.':'Overdub off. Each take stays on this track and the playhead advances.');
+    if(id==='overdub')status(value?'Overdub on. Select a region and press R to layer notes into it.':'Overdub off. Each take stays on this track and the playhead advances.');
     if(el.tagName==='SELECT')el.blur();
   };
 }
@@ -94,20 +94,6 @@ listen('delete',()=>edit(()=>{
 },true));
 function node(tag,cls,parent,label){
   const el=document.createElement(tag);el.className=cls;if(label!==undefined)el.textContent=label;parent.append(el);return el;
-}
-// Notes from one pass move together. Treat older, untagged notes as one region.
-const regionOf=n=>n.region??0;
-function regionsFor(t){
-  const groups=new Map();
-  for(const n of t.notes){
-    const id=regionOf(n);
-    if(!groups.has(id))groups.set(id,{id,start:length(),end:0,notes:[]});
-    const r=groups.get(id);
-    r.notes.push(n);
-    r.start=Math.min(r.start,n.beat);
-    r.end=Math.max(r.end,n.beat+n.duration);
-  }
-  return [...groups.values()].sort((a,b)=>a.start-b.start);
 }
 function moveRegion(i,r,delta,dest){
   edit(()=>{
@@ -131,7 +117,8 @@ function drawRegions(mini,t,i){
     r.lane=lane;ends[lane]=r.end;
   }
   const recording=session?.kind==='record'&&project.index===i;
-  const rows=Math.max(1,ends.length+(recording?1:0));
+  const target=recording?regions.find(r=>r.id===session.target):null;
+  const rows=Math.max(1,ends.length+(recording&&!target?1:0));
   const height=Math.max(40,Math.floor(87/rows));
   mini.parentElement.style.setProperty('--height',Math.max(98,rows*height+11)+'px');
   function stripe(lane){
@@ -141,7 +128,7 @@ function drawRegions(mini,t,i){
     return el;
   }
   if(recording){
-    session.mini=stripe(ends.length);
+    session.mini=stripe(target?.lane??ends.length);
     session.mini.classList.add('recording');
     session.mini.dataset.name='● Listening…';
     session.mini.style.left=session.offset/length()*100+'%';
@@ -314,6 +301,8 @@ function controls(){
   }
 }
 function render(focus=false){
+  const bars=[...new Set([2,4,8,16,32,project.bars])].sort((a,b)=>a-b);
+  $('bars').replaceChildren(...bars.map(n=>new Option(n+' bars',n)),new Option('+4 bars','more'));
   for(const id of fields){
     const el=$(id);if(checkbox(el))el.checked=project[id];else el.value=id==='grid'?String(project.grid).replace(/^0/,''):project[id];showValue(id);
   }
@@ -522,11 +511,21 @@ function processVoice(s,event){
   }
   if(event.cents!=null&&liveNote!=null&&!isDrum(track()))send(bendMessage(0,event.cents));
 }
+function extendRecording(s,beat){
+  const bars=barsForBeat(project.bars,bar(),beat);
+  if(bars===project.bars)return;
+  project.bars=bars;
+  s.end=length();
+  s.drawn=-1;
+  render();
+  s.mini.dataset.name='● '+track().name;
+}
 function tick(s){
   if(session!==s)return;
   const elapsed=ctx.currentTime-s.zero,beat=elapsed/beatSeconds(),live=s.kind==='live';
   if(ctx.state!=='running'){stop('Audio interrupted.');return;}
   if(!live){
+    if(s.kind==='record')extendRecording(s,beat+.25);
     if(!s.repeat&&beat>=s.end){positionBeat=0;stop();return;}
     schedule(s);
     paint(beat<s.offset?s.offset:beat%length(),true);
@@ -572,7 +571,10 @@ async function start(kind){
   if(session||drag||scrubbing)return;
   if(kind!=='live'){$('options').hidden=true;$('setup').setAttribute('aria-expanded','false');}
   for(const source of sounds)source.stop();
-  const s=session={kind,end:length(),offset:kind==='live'?0:positionBeat,take:[],drawn:0,cycle:0,index:0,repeat:kind==='play'&&project.loop};
+  const target=kind==='record'&&project.overdub?
+    overdubTarget(track(),selected?regionOf(selected):region,positionBeat):null;
+  const offset=target&&(positionBeat<target.cue||positionBeat>=target.end)?target.cue:positionBeat;
+  const s=session={kind,originalBars:project.bars,target:target?.id,end:length(),offset:kind==='live'?0:offset,take:[],drawn:0,cycle:0,index:0,repeat:kind==='play'&&project.loop};
   controls();
   try{
     await audio();if(session!==s)return;
@@ -587,7 +589,7 @@ async function start(kind){
       s.analyser.fftSize=ctx.sampleRate>60000?8192:4096;
       s.source.connect(s.analyser);s.samples=new Float32Array(s.analyser.fftSize);s.tracker=new VoiceTracker();
       if(kind==='record'){
-        selected=null;region=null;render(true);
+        selected=null;region=null;render(true);paint(s.offset,true);
       }
     }
     s.mix=project.tracks.map(()=>{const g=ctx.createGain();g.connect(ctx.destination);return g;});syncMix();
@@ -604,16 +606,23 @@ async function start(kind){
 function stop(message){
   const s=session;if(!s)return;
   session=null;clearInterval(s.timer);
-  if(s.tracker&&s.zero!=null)processVoice(s,s.tracker.finish(Math.max(0,ctx.currentTime-s.zero)));
+  const elapsed=s.zero==null?0:Math.max(0,ctx.currentTime-s.zero);
+  const stopBeat=elapsed/beatSeconds();
+  if(s.kind==='record')project.bars=barsForBeat(project.bars,bar(),stopBeat);
+  if(s.tracker&&s.zero!=null)processVoice(s,s.tracker.finish(elapsed));
   release();s.stream?.getTracks().forEach(t=>t.stop());s.source?.disconnect();
   for(const source of sounds){try{source.stop();}catch{}}
   sounds.clear();s.mix?.forEach(g=>g.disconnect());
   if(s.kind==='record'&&s.mini){
+    project.bars=s.originalBars;
     positionBeat=s.offset;
     if(s.take.length){
       remember();
-      region=crypto.randomUUID();
-      positionBeat=appendTake(track(),s.take,region,s.offset,(ctx.currentTime-s.zero)/beatSeconds(),length(),project);
+      const overlapping=project.overdub&&s.target==null?
+        regionsFor(track()).find(r=>s.take.some(n=>n.beat<r.end&&n.beat+n.duration>r.start)):null;
+      region=s.target??overlapping?.id??crypto.randomUUID();
+      positionBeat=appendTake(track(),s.take,region,s.offset,stopBeat,project);
+      project.bars=barsForBeat(project.bars,bar(),Math.max(stopBeat,positionBeat));
       save();
       status(project.overdub?'Overdub saved. Press R to sing another part from the same start.':
         'Region saved on '+track().name+'. Press R to continue or click an empty spot to record there.');
@@ -690,7 +699,14 @@ function seek(beat){
   if(session&&session.kind!=='play')return;
   const resume=!!session;
   stop();
-  paint(Math.min(length()-project.grid,Math.max(0,beat)),true);
+  const next=Math.min(length()-project.grid,Math.max(0,beat));
+  if(region!==null||selected){
+    region=null;selected=null;
+    $('tracks').querySelector('.vregion[aria-pressed=true]')?.setAttribute('aria-pressed','false');
+    $('roll').querySelector('.picked')?.classList.remove('picked');
+    inspector();
+  }
+  paint(next,true);
   if(resume)start('play');
 }
 listen('stop',()=>stop());

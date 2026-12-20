@@ -164,3 +164,4 @@
   #voice #vexport{order:-1}
   .vswitch{justify-content:center}
 }
+.vregion.recording{z-index:2;opacity:.8;pointer-events:none}

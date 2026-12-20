@@ -118,16 +118,41 @@ export function midiFile(tracks,{tempo,meter},beats) {
   return new Uint8Array(chunks.flat());
 }
 
-// Recording never changes tracks. Each pass gets its own movable region,
-// including when notes overlap. Overdub only changes where the next pass starts.
-export function appendTake(track,notes,id,start,stop,limit,{grid,overdub}){
+// Add space in four-bar increments without moving the musical position.
+export function barsForBeat(bars,beatsPerBar,beat){
+  if(beat<bars*beatsPerBar)return bars;
+  return bars+4*(1+Math.floor((beat-bars*beatsPerBar)/(4*beatsPerBar)));
+}
+
+export const regionOf=n=>n.region??0;
+export function regionsFor(track){
+  const groups=new Map();
+  for(const n of track.notes){
+    const id=regionOf(n);
+    if(!groups.has(id))groups.set(id,{id,start:Infinity,end:0,notes:[]});
+    const r=groups.get(id);
+    r.notes.push(n);
+    if(n.beat<r.start){
+      r.start=n.beat;
+      r.cue=Math.max(0,n.beat-(n.leadIn??0));
+    }
+    r.end=Math.max(r.end,n.beat+n.duration);
+  }
+  return [...groups.values()].sort((a,b)=>a.start-b.start);
+}
+
+export function overdubTarget(track,selectedId,beat){
+  const regions=regionsFor(track);
+  return regions.find(r=>r.id===selectedId)??regions.find(r=>r.cue<=beat&&beat<r.end);
+}
+
+// A pass stays separate unless the user is layering onto an existing region.
+export function appendTake(track,notes,id,start,stop,{grid,overdub}){
   if(!notes.length)return start;
   let end=stop;
   for(const note of notes){
-    track.notes.push({...note,region:id});
+    track.notes.push({...note,region:id,leadIn:Math.max(0,note.beat-start)});
     end=Math.max(end,note.beat+note.duration);
   }
-  if(overdub)return start;
-  const next=Math.ceil(end/grid)*grid;
-  return next>=limit?0:next;
+  return overdub?start:Math.ceil(end/grid)*grid;
 }

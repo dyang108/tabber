@@ -98,7 +98,7 @@
           <label>Key<select id="vkey"></select></label>
           <label>BPM<input id="vtempo" type="number" min="40" max="220"></label>
           <label>Meter<select id="vmeter"><option>4/4</option><option>3/4</option><option>6/8</option></select></label>
-          <label>Length<select id="vbars"><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option><option value="16">16 bars</option><option value="32">32 bars</option></select></label>
+          <label title="Recording automatically adds bars as you play">Length<select id="vbars"></select></label>
           <label>Grid<select id="vgrid"><option value="1">1/4</option><option value=".5">1/8</option><option value=".25">1/16</option></select></label>
           </div>
           <div class="vrow vswitch">
@@ -112,7 +112,7 @@
           <button id="vadd">＋ Track</button><button id="vduplicate">Duplicate</button><button id="vdelete" title="Select a track header and press Backspace">Delete track</button>
           <button id="vundo" title="Undo (⌘Z)">Undo</button><button id="vredo" title="Redo (⇧⌘Z)">Redo</button>
           <span class="vspacer"></span>
-          <div class="vswitch"><label title="Return to the take start for another harmony (O)"><input type="checkbox" id="voverdub">Overdub</label></div>
+          <div class="vswitch"><label title="Layer into the selected region and return to the same start (O)"><input type="checkbox" id="voverdub">Overdub</label></div>
           <button id="vedit" aria-controls="veditor" aria-expanded="true" title="Piano roll (E)">Piano roll</button>
           <button id="vsetup" aria-controls="voptions" aria-expanded="false">Voice &amp; MIDI</button>
         </div>
@@ -137,7 +137,7 @@
           </div>
         </div>
         <div class="vrow vinfo"><meter id="vlevel" min="0" max="1" value="0" aria-label="Mic level"></meter><strong id="vpitch">—</strong>
-          <div id="vstatus" role="status">Click an empty spot and press R to record on that track. Overdub returns to the start of each take.</div>
+          <div id="vstatus" role="status">Press R to record past the last bar. Select a region and turn on Overdub to layer harmonies into it.</div>
           <span class="vspacer"></span><span><kbd>Space</kbd> Play / stop　<kbd>R</kbd> Record　<kbd>↵</kbd> Start　<kbd>,</kbd> <kbd>.</kbd> Skip bar</span>
         </div>
         <div id="veditor">

@@ -27,7 +27,6 @@ function changeNotes(next, {history = true} = {}) {
   save(); render(); return true;
 }
 function setMode(writer, voice = false) {
-  window.dispatchEvent(new CustomEvent('voice-mode-change',{detail:voice}));
   $('voice').hidden = !voice;
   $('voice-mode').classList.toggle('active',voice);
   $('voice-mode').setAttribute('aria-pressed',String(voice));
@@ -39,6 +38,7 @@ function setMode(writer, voice = false) {
   $('writer-workspace').hidden = !writer; $('tab-workspace').hidden = writer || voice;
   document.querySelector('.transport').hidden = writer || voice;
   document.body.classList.toggle('writer-active',writer || voice);
+  window.dispatchEvent(new CustomEvent('voice-mode-change',{detail:voice}));
   for (const [id,on] of [['writer-mode',writer],['tab-mode',!writer && !voice]]) { $(id).classList.toggle('active',on); $(id).setAttribute('aria-pressed',String(on)); }
   $('writer-link').classList.toggle('selected',writer); $('studio-link').classList.toggle('selected',!writer && !voice);
   document.querySelector('.breadcrumb strong').textContent = voice ? 'Voice to MIDI' : writer ? 'Auto writer' : 'Tab studio';

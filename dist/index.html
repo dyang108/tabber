@@ -86,30 +86,36 @@
         <p class="writer-help">Set tempo before playing; timing snaps to your grid. Key changes notation spelling and keeps the pitches you played. Choose a fretboard position for automatic fingerings, or select a note to pick its string and fret. Manual fingerings stay pinned when you change position. Microphone access needs localhost or HTTPS. Clear, separate plucks work best; chords and overlapping strings need manual correction.</p>
       </section>
       <section id="voice" hidden>
-        <div class="vrow vtitle"><h1>Voice to MIDI<span>.</span></h1><button class="writer-secondary" id="vexport">Export all MIDI</button></div>
-        <div class="vrow vsettings">
+        <div class="vtransport vrow">
+          <div class="vbuttons vrow">
+            <button id="vhome" title="Go to beginning (Return)" aria-label="Go to beginning"><svg><use href="#i-reset"/></svg></button>
+            <button id="vstop" title="Stop (Space)" aria-label="Stop">■</button>
+            <button id="vplay" title="Play / stop (Space)" aria-label="Play"><svg><use href="#i-play"/></svg></button>
+            <button id="vrecord" title="Record / finish (R)" aria-label="Record layer"><span></span></button>
+          </div>
+          <div class="vrow vsettings">
+          <div>Bar · Beat<strong id="vclock">1.1</strong></div>
           <label>Key<select id="vkey"></select></label>
           <label>BPM<input id="vtempo" type="number" min="40" max="220"></label>
           <label>Meter<select id="vmeter"><option>4/4</option><option>3/4</option><option>6/8</option></select></label>
           <label>Length<select id="vbars"><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option><option value="16">16 bars</option><option value="32">32 bars</option></select></label>
           <label>Grid<select id="vgrid"><option value="1">1/4</option><option value=".5">1/8</option><option value=".25">1/16</option></select></label>
-        </div>
-        <div class="writer-card">
-          <div class="vrow vtransport">
-            <button id="vrecord" class="writer-primary">● Record layer</button><button id="vplay" class="writer-secondary">Play</button>
-            <strong id="vclock">1.1</strong><meter id="vlevel" min="0" max="1" value="0" aria-label="Mic level"></meter><strong id="vpitch">—</strong>
-            <label><input type="checkbox" id="vloop"> Loop</label><label><input type="checkbox" id="vclick"> Click</label><label><input type="checkbox" id="vcount"> Count-in</label>
           </div>
-          <div id="vstatus" role="status">Sing or hum one part at a time. Use headphones to keep the backing out of the mic.</div>
-          <div id="vtracks"></div>
-          <div class="vrow vtools"><button id="vadd">+ Add track</button><button id="vduplicate">Double layer</button><button id="vdelete">Delete track</button><button id="vundo">Undo</button><button id="vredo">Redo</button></div>
+          <div class="vrow vswitch">
+            <label title="Cycle (C)"><input type="checkbox" id="vloop"><svg><use href="#i-loop"/></svg>Loop</label>
+            <label title="Metronome (K)"><input type="checkbox" id="vclick"><svg><use href="#i-metro"/></svg>Click</label>
+            <label><input type="checkbox" id="vcount">Count-in</label>
+          </div>
+          <button id="vexport"><svg><use href="#i-down"/></svg>Export MIDI</button>
         </div>
-        <div class="writer-card">
-          <div class="vrow vtools"><h3 id="vname">Piano roll</h3><button id="vnote">+ Note</button><button id="vremove">Delete note</button><button id="vsingle">Export track</button></div>
-          <div id="vscroll"><div id="vroll" tabindex="0" role="group" aria-label="Piano roll. Arrow keys move, Shift left or right resizes."></div></div>
-          <div class="vrow vtools"><span id="vselected">Select a note</span><label>Velocity<input type="range" id="vvelocity" min="1" max="127"></label><span>Drag to move · pull the right edge to resize · double-click to add</span></div>
+        <div class="vrow vtools">
+          <button id="vadd">＋ Track</button><button id="vduplicate">Duplicate</button><button id="vdelete">Delete track</button>
+          <button id="vundo" title="Undo (⌘Z)">Undo</button><button id="vredo" title="Redo (⇧⌘Z)">Redo</button>
+          <span class="vspacer"></span>
+          <button id="vedit" aria-controls="veditor" aria-expanded="true" title="Piano roll (E)">Piano roll</button>
+          <button id="vsetup" aria-controls="voptions" aria-expanded="false">Voice &amp; MIDI</button>
         </div>
-        <div class="writer-card voptions"><h3>Voice settings</h3>
+        <div class="voptions" id="voptions" hidden><h3>Voice settings</h3>
           <div class="vrow"><label>Key correction <output id="vcorrectionOut"></output><input id="vcorrection" type="range"></label>
           <label>Quantize <output id="vquantizeOut"></output><input id="vquantize" type="range"></label>
           <label>Vibrato smoothing <output id="vsmoothingOut"></output><input id="vsmoothing" type="range"></label>
@@ -120,7 +126,25 @@
           <div class="vrow"><button class="writer-secondary" id="vconnect">Find MIDI outputs</button><select id="vport" aria-label="Live MIDI output"><option value="">Live MIDI off</option></select><button id="vlive" class="writer-secondary">Sing live</button></div>
           <p id="vmidi" role="status">In Logic Pro, enable Settings → MIDI → Inputs → Logic Pro Virtual In. Select that output here, arm a software instrument in Logic and choose Sing live. Use a ±2 semitone bend range.</p>
           <p>For file transfer, drag the downloaded .mid from Finder into Logic’s Tracks area. Export all includes every nonempty track, even muted ones. Choose the final sounds in Logic.</p>
-          <small id="vsave"></small>
+</div>
+        <div id="varrange">
+          <div id="vcanvas">
+            <div class="vrow vscale"><strong>Tracks</strong><div id="vruler" title="Click or drag to seek"></div></div>
+            <div id="vtracks"></div>
+            <div id="vhead" aria-hidden="true"></div>
+          </div>
+        </div>
+        <div class="vrow vinfo"><meter id="vlevel" min="0" max="1" value="0" aria-label="Mic level"></meter><strong id="vpitch">—</strong>
+          <div id="vstatus" role="status">Press R to sing a layer. Use headphones to keep backing tracks out of the mic.</div>
+          <span class="vspacer"></span><span><kbd>Space</kbd> Play / stop　<kbd>R</kbd> Record　<kbd>↵</kbd> Start　<kbd>,</kbd> <kbd>.</kbd> Skip bar</span>
+        </div>
+        <div id="veditor">
+          <div class="vrow vtools"><h3 id="vname">Piano roll</h3><button id="vnote">+ Note</button><button id="vremove">Delete note</button><button id="vsingle">Export track</button></div>
+          <div class="vdock">
+            <div class="vinspector"><strong>Note</strong><span id="vselected">Select a note</span><label>Velocity<input type="range" id="vvelocity" min="1" max="127"></label></div>
+            <div id="vscroll"><div id="vroll" tabindex="0" role="group" aria-label="Piano roll. Arrow keys move, Shift left or right resizes."></div></div>
+          </div>
+          <div class="vrow vtools"><span>Drag to move · drag right edge to resize · double-click to add</span><small id="vsave"></small></div>
         </div>
       </section>
     </main>

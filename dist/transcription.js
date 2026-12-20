@@ -26,7 +26,7 @@ export function biasPitchToKey(pitch, key = 'C') {
   }
   return chosen === pitch.midi ? pitch : { ...pitch, midi: chosen, rawMidi: pitch.midi, keyBiased: true, cents: Math.round((fractional-chosen)*100) };
 }
-export function detectPitch(input, sampleRate, floor = .008) {
+export function detectPitch(input, sampleRate, floor = .008, voice = false) {
   // Downsample before YIN's difference function to keep live analysis inexpensive.
   const stride = Math.max(1, Math.floor(sampleRate / 12000));
   const size = Math.floor(input.length / stride), samples = new Float32Array(size);
@@ -37,8 +37,8 @@ export function detectPitch(input, sampleRate, floor = .008) {
   for (let i = 0; i < size; i++) { samples[i] -= mean; energy += samples[i] ** 2; }
   const rms = Math.sqrt(energy / size), rate = sampleRate / stride;
   if (rms < floor || size < 64) return { rms, midi: null };
-  const maxLag = Math.min(Math.floor(rate / 70), Math.floor(size / 2) - 1);
-  const minLag = Math.max(2, Math.floor(rate / 1400)), diff = new Float32Array(maxLag + 1);
+  const maxLag = Math.min(Math.floor(rate / (voice ? 45 : 70)), Math.floor(size / 2) - 1);
+  const minLag = Math.max(2, Math.floor(rate / (voice ? 2100 : 1400))), diff = new Float32Array(maxLag + 1);
   const windowSize = size - maxLag;
   let sum = 0; diff[0] = 1;
   for (let lag = 1; lag <= maxLag; lag++) {
@@ -54,7 +54,7 @@ export function detectPitch(input, sampleRate, floor = .008) {
   const denominator = 2 * (2 * center - right - left);
   const refined = lag + (denominator ? (right - left) / denominator : 0);
   const frequency = rate / refined, fractional = 69 + 12 * Math.log2(frequency / 440), midi = Math.round(fractional);
-  return { rms, frequency, midi: midi >= 40 && midi <= 88 ? midi : null, cents: Math.round((fractional - midi) * 100), confidence: 1 - center };
+  return { rms, frequency, midi: midi >= (voice ? 32 : 40) && midi <= (voice ? 96 : 88) ? midi : null, cents: Math.round((fractional - midi) * 100), confidence: 1 - center };
 }
 
 export class NoteTracker {

@@ -5,7 +5,7 @@
   <meta name="theme-color" content="#f6f4ef"><meta name="description" content="Turn guitar and bass tabs into sound. Paste a riff, find your tone, and press play with Tabber.">
   <title>Tabber — From tab to track</title>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg"><link rel="stylesheet" href="./style.css">
-</head>
+<link rel="stylesheet" href="./voice.css"></head>
 <body>
   <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
     <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4"/></symbol>
@@ -29,6 +29,7 @@
     <div class="workspace-label">YOUR WORKSPACE</div>
     <button class="side-link selected" id="studio-link"><svg><use href="#i-wave"/></svg> Tab studio <span class="live-dot"></span></button>
     <button class="side-link" id="writer-link"><svg><use href="#i-guitar"/></svg> Auto writer <span class="writer-new">NEW</span></button>
+    <button class="side-link" id="voice-link"><svg><use href="#i-wave"/></svg> Voice to MIDI</button>
     <button class="new-session" id="new-session"><svg><use href="#i-plus"/></svg> New session</button>
     <div class="sidebar-section"><span>THE STARTING LINEUP</span><span class="small-pill">3</span></div>
     <button class="example-card active" data-example="bass"><span class="example-icon"><svg><use href="#i-guitar"/></svg></span><span><strong>A little low end</strong><small>Bass · 4 bars</small></span><svg class="example-arrow"><use href="#i-arrow"/></svg></button>
@@ -42,7 +43,7 @@
     <main>
       <section class="intro"><div><div class="eyebrow"><span></span> A LITTLE TEXT. A LOT OF SOUND.</div><h1>From tab to track<span>.</span></h1><p>Drop in a riff. Dial in your tone. Hear it come to life.</p></div><div class="studio-stamp"><svg><use href="#i-wave"/></svg><span>YOUR OWN<br><b>LITTLE STUDIO</b></span></div></section>
       <div class="mobile-tools"><label for="mobile-example">Try a riff <select id="mobile-example"><option value="bass">A little low end · Bass</option><option value="guitar">Sunday strings · Guitar</option><option value="power">Make some noise · Guitar</option></select></label><button id="mobile-new"><svg><use href="#i-plus"/></svg> New session</button></div>
-      <div class="workspace-tabs" role="group" aria-label="Workspace"><button id="tab-mode" class="active" aria-pressed="true">Tab studio</button><button id="writer-mode" aria-pressed="false"><svg><use href="#i-guitar"/></svg> Auto writer</button></div>
+      <div class="workspace-tabs" role="group" aria-label="Workspace"><button id="tab-mode" class="active" aria-pressed="true">Tab studio</button><button id="writer-mode" aria-pressed="false"><svg><use href="#i-guitar"/></svg> Auto writer</button><button id="voice-mode" aria-pressed="false">Voice to MIDI</button></div>
       <div id="tab-workspace">
       <div class="studio-grid">
         <section class="editor-card" aria-labelledby="editor-title">
@@ -84,6 +85,44 @@
         <div class="writer-bottom"><div class="writer-actions"><button id="writer-play" class="writer-primary" disabled><svg><use href="#i-play"/></svg> Play score</button><button id="writer-stop" class="writer-secondary" disabled>Stop</button><span id="writer-play-position"></span></div><span id="writer-save" role="status">Score saved on this device</span></div>
         <p class="writer-help">Set tempo before playing; timing snaps to your grid. Key changes notation spelling and keeps the pitches you played. Choose a fretboard position for automatic fingerings, or select a note to pick its string and fret. Manual fingerings stay pinned when you change position. Microphone access needs localhost or HTTPS. Clear, separate plucks work best; chords and overlapping strings need manual correction.</p>
       </section>
+      <section id="voice" hidden>
+        <div class="vrow vtitle"><h1>Voice to MIDI<span>.</span></h1><button class="writer-secondary" id="vexport">Export all MIDI</button></div>
+        <div class="vrow vsettings">
+          <label>Key<select id="vkey"></select></label>
+          <label>BPM<input id="vtempo" type="number" min="40" max="220"></label>
+          <label>Meter<select id="vmeter"><option>4/4</option><option>3/4</option><option>6/8</option></select></label>
+          <label>Length<select id="vbars"><option value="2">2 bars</option><option value="4">4 bars</option><option value="8">8 bars</option><option value="16">16 bars</option><option value="32">32 bars</option></select></label>
+          <label>Grid<select id="vgrid"><option value="1">1/4</option><option value=".5">1/8</option><option value=".25">1/16</option></select></label>
+        </div>
+        <div class="writer-card">
+          <div class="vrow vtransport">
+            <button id="vrecord" class="writer-primary">● Record layer</button><button id="vplay" class="writer-secondary">Play</button>
+            <strong id="vclock">1.1</strong><meter id="vlevel" min="0" max="1" value="0" aria-label="Mic level"></meter><strong id="vpitch">—</strong>
+            <label><input type="checkbox" id="vloop"> Loop</label><label><input type="checkbox" id="vclick"> Click</label><label><input type="checkbox" id="vcount"> Count-in</label>
+          </div>
+          <div id="vstatus" role="status">Sing or hum one part at a time. Use headphones to keep the backing out of the mic.</div>
+          <div id="vtracks"></div>
+          <div class="vrow vtools"><button id="vadd">+ Add track</button><button id="vduplicate">Double layer</button><button id="vdelete">Delete track</button><button id="vundo">Undo</button><button id="vredo">Redo</button></div>
+        </div>
+        <div class="writer-card">
+          <div class="vrow vtools"><h3 id="vname">Piano roll</h3><button id="vnote">+ Note</button><button id="vremove">Delete note</button><button id="vsingle">Export track</button></div>
+          <div id="vscroll"><div id="vroll" tabindex="0" role="group" aria-label="Piano roll. Arrow keys move, Shift left or right resizes."></div></div>
+          <div class="vrow vtools"><span id="vselected">Select a note</span><label>Velocity<input type="range" id="vvelocity" min="1" max="127"></label><span>Drag to move · pull the right edge to resize · double-click to add</span></div>
+        </div>
+        <div class="writer-card voptions"><h3>Voice settings</h3>
+          <div class="vrow"><label>Key correction <output id="vcorrectionOut"></output><input id="vcorrection" type="range"></label>
+          <label>Quantize <output id="vquantizeOut"></output><input id="vquantize" type="range"></label>
+          <label>Vibrato smoothing <output id="vsmoothingOut"></output><input id="vsmoothing" type="range"></label>
+          <label>Noise gate <output id="vgateOut"></output><input id="vgate" type="range" min="-60" max="-20"></label>
+          <label><input id="vbends" type="checkbox"> Pitch bends</label></div>
+          <p>Settings apply to new takes. Bass sounds shift down automatically. Drum kits map low, middle and high sung notes to kick, snare and hi-hat.</p>
+          <h3>Live MIDI to Logic</h3>
+          <div class="vrow"><button class="writer-secondary" id="vconnect">Find MIDI outputs</button><select id="vport" aria-label="Live MIDI output"><option value="">Live MIDI off</option></select><button id="vlive" class="writer-secondary">Sing live</button></div>
+          <p id="vmidi" role="status">In Logic Pro, enable Settings → MIDI → Inputs → Logic Pro Virtual In. Select that output here, arm a software instrument in Logic and choose Sing live. Use a ±2 semitone bend range.</p>
+          <p>For file transfer, drag the downloaded .mid from Finder into Logic’s Tracks area. Export all includes every nonempty track, even muted ones. Choose the final sounds in Logic.</p>
+          <small id="vsave"></small>
+        </div>
+      </section>
     </main>
     <footer class="transport"><div class="transport-main"><button id="restart" class="icon-button" aria-label="Restart playback" title="Back to the beginning"><svg><use href="#i-reset"/></svg></button><button class="play-button" id="play"><svg><use href="#i-play"/></svg><span>Play tab</span><kbd>SPACE</kbd></button><button class="icon-button stop-button" id="stop" aria-label="Stop playback" title="Stop"><span></span></button></div><div class="transport-timeline"><div class="timeline-info"><strong id="current-time">0:00</strong><span id="position-label">BAR 1 / 4</span><span id="total-time">0:10</span></div><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Playback position"></div><div class="transport-options"><button class="icon-button" id="loop" title="Loop playback" aria-label="Loop playback" aria-pressed="false"><svg><use href="#i-loop"/></svg></button><button class="icon-button" id="metronome" title="Metronome" aria-label="Metronome" aria-pressed="false"><svg><use href="#i-metro"/></svg></button><div class="volume-control"><button class="icon-button" id="mute" title="Mute" aria-label="Mute" aria-pressed="false"><svg><use href="#i-volume"/></svg></button><input type="range" id="volume" min="0" max="100" value="70" aria-label="Volume"></div></div></footer>
   </div>
@@ -94,5 +133,6 @@ A|----2-------2---|
 E|0---------------|</pre><p><b>Play into Auto writer.</b> Choose Auto writer, set tempo, key signature, meter, and note grid, then start listening. Allow the microphone and play one guitar note at a time. Finish your take, drag notes to change pitch and timing, or drag their right edges to resize. Use Undo to restore a previous take. Export MusicXML to keep editing in a notation app. Chords need manual correction.</p><p><b>Rhythm follows the spacing.</b> Bars default to 4/4. A <code>Time signature: 3/4</code> or <code>Time signature: 6/8</code> header changes the meter. Add a <code>Count |1 e & a 2 e & a…|</code> row for an explicit beat grid. Without it, note positions are rounded to sixteenth notes.</p><p>Chords and frets 0–24 are supported. <code>x</code> plays a muted note. Hammer-ons and pull-offs use a softer attack; slides are played as separate pitches. Bends and vibrato are played at the written fret pitch.</p><p><b>Capo is read from your tab.</b> Add a line such as <code>Capo: 2</code> or choose a fret in the Capo menu. Fret numbers stay relative to the capo. Drag the slider above the strings, or anywhere between notes, to seek. Click a fret to preview it. Drag a note’s right edge to change its length, snapped to sixteenth notes; focus an edge and use arrow keys for precise changes. Lengths are saved with your session and used in WAV export. Editing the source tab clears custom lengths.</p><div class="help-shortcuts"><span><kbd>SPACE</kbd> Play / pause</span><span><kbd>ESC</kbd> Stop</span></div><p class="help-privacy">Your tab stays in your browser and is saved on this device. Export WAV to take the sound with you.</p></dialog>
   <script type="module" src="./app.js"></script>
   <script type="module" src="./writer.js"></script>
+  <script type="module" src="./voice.js"></script>
 </body>
 </html>

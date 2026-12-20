@@ -1,0 +1,49 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {VoiceTracker,recordedNote,midiFile,velocity} from '../dist/midi.js';
+
+const settings={tempo:120,meter:'3/4',key:'C',correction:70,grid:.25,quantize:100,smoothing:60,bends:true};
+const frame=(midi,rms=.05)=>({frequency:440*2**((midi-69)/12),rms});
+
+test('vibrato stays on one gate, with bend data and an explicit release after silence',()=>{
+  const tracker=new VoiceTracker(), events=[];
+  for(let i=0;i<40;i++)events.push(tracker.push(frame(60+.57*Math.sin(i*.6)),i*.02,settings));
+  const {end}=tracker.push({midi:null},1,settings);
+  assert.equal(events.filter(e=>e.start).length,1);
+  assert.equal(end.midi,60);
+  assert.ok(end.bends.some(([,c])=>c>25));
+  assert.equal(tracker.finish(1).end,undefined);
+});
+test('correction biases ambiguous notes, retains intentional accidentals and responds to a second attack',()=>{
+  for(const [midi,correction,expected] of [[61.32,70,62],[61.32,0,61],[61,70,61]]){
+    const t=new VoiceTracker();
+    for(let i=0;i<10;i++)t.push(frame(midi),i*.02,{...settings,correction});
+    const {start,end}=t.push(frame(midi,.2),.21,{...settings,correction});
+    assert.equal(end.midi,expected);assert.equal(start.midi,expected);
+    assert.ok(velocity(start.peak)>velocity(end.peak));
+  }
+});
+test('overdubs retain leading rest, support loose timing and stop at the loop boundary',()=>{
+  const raw={midi:60,start:.37,end:1.7,peak:.04,bends:[[.1,20],[1.3,4]]};
+  const n=recordedNote(raw,settings,3);
+  assert.equal(n.beat,.75);assert.equal(n.duration,2.25);
+  assert.deepEqual(n.bends,[[.2,20]]);
+  assert.equal(recordedNote(raw,{...settings,quantize:0},3).beat,.74);
+});
+test('type 1 export keeps distinct parts, offbeat starts, transposition, velocity and centered bend release',()=>{
+  const t={sound:'Strings',name:'Voice',volume:100,octave:-1,notes:[{beat:.5,duration:1,midi:60,velocity:93,bends:[[.25,100]]}]};
+  const file=Buffer.from(midiFile([t,{...t,sound:'Drum kit',octave:0}],settings,6));
+  assert.equal(file.toString('ascii',0,4),'MThd');
+  assert.equal(file.readUInt16BE(8),1);assert.equal(file.readUInt16BE(10),3);assert.equal(file.readUInt16BE(12),480);
+  let pos=14;
+  for(let i=0;i<3;i++){
+    assert.equal(file.toString('ascii',pos,pos+4),'MTrk');
+    const end=pos+8+file.readUInt32BE(pos+4),part=file.subarray(pos+8,end);
+    assert.ok(part.subarray(-3).equals(Buffer.from([255,47,0])));
+    if(i===0)assert.ok(part.includes(Buffer.from([255,88,4,3,2,24,8])));
+    if(i===1)assert.ok(part.includes(Buffer.from([129,112,144,48,93,120,224,0,96,130,104,128,48,0,0,224,0,64])));
+    if(i===2)assert.ok(part.includes(Buffer.from([153,60,93])));
+    pos=end;
+  }
+  assert.equal(pos,file.length);
+});

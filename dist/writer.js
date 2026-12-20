@@ -26,17 +26,24 @@ function changeNotes(next, {history = true} = {}) {
   if (!notes.some(n => n.id === selected)) selected = null;
   save(); render(); return true;
 }
-function setMode(writer) {
+function setMode(writer, voice = false) {
+  window.dispatchEvent(new CustomEvent('voice-mode-change',{detail:voice}));
+  $('voice').hidden = !voice;
+  $('voice-mode').classList.toggle('active',voice);
+  $('voice-mode').setAttribute('aria-pressed',String(voice));
+  $('voice-link').classList.toggle('selected',voice);
+  if (voice) window.dispatchEvent(new Event('writer-activate'));
   active = writer;
   if (writer) window.dispatchEvent(new Event('writer-activate'));
   else { stopCapture(); stopPlayback(); }
-  $('writer-workspace').hidden = !writer; $('tab-workspace').hidden = writer;
-  document.querySelector('.transport').hidden = writer;
-  document.body.classList.toggle('writer-active',writer);
-  for (const [id,on] of [['writer-mode',writer],['tab-mode',!writer]]) { $(id).classList.toggle('active',on); $(id).setAttribute('aria-pressed',String(on)); }
-  $('writer-link').classList.toggle('selected',writer); $('studio-link').classList.toggle('selected',!writer);
-  document.querySelector('.breadcrumb strong').textContent = writer ? 'Auto writer' : 'Tab studio';
+  $('writer-workspace').hidden = !writer; $('tab-workspace').hidden = writer || voice;
+  document.querySelector('.transport').hidden = writer || voice;
+  document.body.classList.toggle('writer-active',writer || voice);
+  for (const [id,on] of [['writer-mode',writer],['tab-mode',!writer && !voice]]) { $(id).classList.toggle('active',on); $(id).setAttribute('aria-pressed',String(on)); }
+  $('writer-link').classList.toggle('selected',writer); $('studio-link').classList.toggle('selected',!writer && !voice);
+  document.querySelector('.breadcrumb strong').textContent = voice ? 'Voice to MIDI' : writer ? 'Auto writer' : 'Tab studio';
 }
+for (const id of ['voice-mode','voice-link']) $(id).addEventListener('click',()=>{ setMode(false,true); window.scrollTo({top:0}); });
 $('writer-mode').addEventListener('click',() => setMode(true));
 $('writer-link').addEventListener('click',() => { setMode(true); window.scrollTo({top:0,behavior:'smooth'}); });
 for (const id of ['tab-mode','studio-link','new-session','mobile-new','mobile-example']) $(id).addEventListener('click',() => setMode(false));

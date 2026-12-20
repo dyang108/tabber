@@ -46,3 +46,15 @@ Open **Auto writer**, set your tempo, key signature, time signature (4/4, 3/4, o
 - The writer draft and its settings save separately from the tab session. Audio analysis runs locally; microphone audio is neither uploaded nor stored. Switching workspaces or hiding the page stops microphone capture.
 
 Microphone access requires **localhost or HTTPS** and a supported browser. This is a monophonic pitch tracker for standard guitar range **E2–E6**. Clear, separate plucks in a quiet room give the best results. Chords, overlapping strings, bends, background audio, very fast passages, and weak fundamentals can need manual correction. Use the noise gate to exclude room noise or admit softer notes. No microphone is needed to try the sample melody or edit notes manually.
+
+## Voice to MIDI
+
+Choose a sound, tempo, meter and loop length. Use headphones and sing one melody at a time. Record layer captures one pass after an optional one-bar count-in. Recording on a populated track creates a new layer with that instrument. An empty take leaves the arrangement intact. Up to 12 tracks share one timeline, measured in quarter-note beats. Loop repeats playback. Double layer copies a track so you can try another sound or octave in parallel.
+
+Select a track, drag notes or resize their right edges. Double-click a lane to add notes. Arrow keys move a selected note, Shift + Left/Right resizes it, and Delete removes it. Mute and Solo affect monitoring. Undo and redo cover note edits, track changes and takes. The arrangement is saved locally, separately from Tab studio and Auto writer.
+
+The sounds are synthesized previews. Singing volume maps to velocity. Correction favors scale tones, smoothing reduces note changes during vibrato and quantization adjusts timing. The optional bend curve assumes ±2 semitones. Drum recording maps sung pitches below G3 to kick, G3 through E4 to snare and F4 or higher to closed hi-hat. Use separate passes for simultaneous parts.
+
+Export track or Export all MIDI downloads a standard format 1 file with 480 ticks per quarter note, named tracks, program changes, volumes, tempo and meter. Drag the file from Finder into Logic. Instrument patches depend on the destination. Drum tracks share MIDI channel 10.
+
+For direct input, enable Logic Pro Virtual In under Logic Pro > Settings > MIDI > Inputs. In a Web MIDI browser choose Find MIDI outputs, grant access and select Logic Pro Virtual In. Arm a software instrument in Logic, click Sing live and record in Logic. This sends notes on channel 1 using Logic's selected sound. The selected output also receives new vocal notes during Record layer. Keep the tab visible, as hiding it ends capture. Live input incurs pitch-detection latency. Use file export for corrected timing or when MIDI ports are unavailable.

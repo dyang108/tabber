@@ -117,3 +117,17 @@ export function midiFile(tracks,{tempo,meter},beats) {
   });
   return new Uint8Array(chunks.flat());
 }
+
+// Recording never changes tracks. Each pass gets its own movable region,
+// including when notes overlap. Overdub only changes where the next pass starts.
+export function appendTake(track,notes,id,start,stop,limit,{grid,overdub}){
+  if(!notes.length)return start;
+  let end=stop;
+  for(const note of notes){
+    track.notes.push({...note,region:id});
+    end=Math.max(end,note.beat+note.duration);
+  }
+  if(overdub)return start;
+  const next=Math.ceil(end/grid)*grid;
+  return next>=limit?0:next;
+}

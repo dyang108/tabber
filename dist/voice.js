@@ -1,6 +1,6 @@
 import { KEYS, detectPitch, measureBeats, snap } from './transcription.js';
 import { noteName } from './engine.js';
-import { instruments, isDrum, pitch, velocity, VoiceTracker, recordedNote, midiFile, bendMessage } from './midi.js';
+import { instruments, isDrum, pitch, velocity, VoiceTracker, recordedNote, appendTake, midiFile, bendMessage } from './midi.js';
 
 const $=id=>document.getElementById('v'+id);
 const listen=(id,fn)=>$(id).addEventListener('click',fn);
@@ -73,7 +73,7 @@ for(const id of fields){
       save();return;
     }
     edit(()=>project[id]=value);
-    if(id==='overdub')status(value?'Overdub on. Press R to add a harmony to the selected track.':'Overdub off. Recording on a populated track creates a new track.');
+    if(id==='overdub')status(value?'Overdub on. Press R to add a harmony to the selected track.':'Overdub off. Each take stays on this track and the playhead advances.');
     if(el.tagName==='SELECT')el.blur();
   };
 }
@@ -130,7 +130,7 @@ function drawRegions(mini,t,i){
     if(lane<0)lane=ends.length;
     r.lane=lane;ends[lane]=r.end;
   }
-  const recording=session?.before&&project.index===i;
+  const recording=session?.kind==='record'&&project.index===i;
   const rows=Math.max(1,ends.length+(recording?1:0));
   const height=Math.max(40,Math.floor(87/rows));
   mini.parentElement.style.setProperty('--height',Math.max(98,rows*height+11)+'px');
@@ -144,7 +144,9 @@ function drawRegions(mini,t,i){
     session.mini=stripe(ends.length);
     session.mini.classList.add('recording');
     session.mini.dataset.name='● Listening…';
-    session.mini.style.width='100%';
+    session.mini.style.left=session.offset/length()*100+'%';
+    session.mini.style.right='0';
+    session.mini.style.clipPath='inset(0 100% 0 0)';
   }
   for(const r of regions){
     const el=stripe(r.lane);
@@ -269,8 +271,14 @@ function renderTracks(){
     const volume=node('input','',node('label','vvol',line,'Vol'));volume.type='range';volume.value=t.volume;
     volume.style.setProperty('--fill',t.volume+'%');
     volume.oninput=()=>{t.volume=+volume.value;volume.style.setProperty('--fill',t.volume+'%');syncMix();save();};
-    const mini=node('div','vmini',root);mini.onclick=choose;
-    if(!t.notes.length&&i===project.index)mini.dataset.hint=session?.kind==='record'?'Listening…':'R   Record a layer';
+    const mini=node('div','vmini',root);
+    mini.onclick=e=>{
+      if(session||e.target!==mini)return;
+      const beat=snap((e.clientX-mini.getBoundingClientRect().left)/width,project.grid);
+      choose();seek(beat);
+      status('Press R to record on '+track().name+' from here.');
+    };
+    if(!t.notes.length&&i===project.index)mini.dataset.hint='R   Record here';
     if(t.mute||(!t.solo&&project.tracks.some(t=>t.solo)))mini.classList.add('quiet');
     drawRegions(mini,t,i);
 
@@ -287,7 +295,7 @@ function controls(){
   const busy=!!session, recording=session?.kind==='record',live=session?.kind==='live';
   $('play').setAttribute('aria-pressed',String(session?.kind==='play'));
   $('record').setAttribute('aria-pressed',String(recording));
-  $('record').setAttribute('aria-label',recording?'Finish take':'Record layer');
+  $('record').setAttribute('aria-label',recording?'Finish take':'Record on '+track().name);
   $('home').disabled=recording||live;
   $('stop').disabled=!busy;
   $('record').disabled=live;
@@ -527,20 +535,26 @@ function tick(s){
   if(!s.analyser||beat<s.offset)return;
   if(!s.started){
     s.started=true;
-    if(!live)status('Sing now · recording one pass. Finish early to keep the take.');
+    if(!live){
+      s.mini.dataset.name='● '+track().name;
+      status('Recording on '+track().name+'. Press Space to finish.');
+    }
   }
   s.analyser.getFloatTimeDomainData(s.samples);
   const frame=detectPitch(s.samples,ctx.sampleRate,10**(project.gate/20),true);
   $('level').value=Math.min(1,frame.rms*6);
-  const time=Math.max(0,elapsed-s.samples.length/ctx.sampleRate/2);
+  const time=Math.max(s.offset*beatSeconds(),elapsed-s.samples.length/ctx.sampleRate/2);
   processVoice(s,s.tracker.push(frame,time,project));
   const current=s.tracker.current;
   $('pitch').textContent=current?noteName(pitch(track(),{midi:mapped(current.midi)})):'—';
   if(live)return;
+  // Grow the recording strip from the punch-in point while keeping note positions absolute.
+  const span=length()-s.offset;
+  s.mini.style.clipPath='inset(0 '+(length()-beat)/span*100+'% 0 0)';
   if(s.drawn!==s.take.length){
     s.drawn=s.take.length;
     s.mini.querySelectorAll('i').forEach(el=>el.remove());
-    s.take.forEach(n=>miniNote(s.mini,n));
+    s.take.forEach(n=>miniNote(s.mini,n,s.offset,span));
     for(const el of $('roll').querySelectorAll('.vblock'))el.remove();
     track().notes.forEach(n=>block(n));s.take.forEach(n=>block(n));s.active=null;
   }
@@ -549,7 +563,7 @@ function tick(s){
     const n=recordedNote({...current,end:time},project,length());n.midi=mapped(n.midi);
     if(!s.active){block(n);s.active=$('roll').lastElementChild;}
     position(s.active,n);
-    s.preview?.remove();s.preview=miniNote(s.mini,n);
+    s.preview?.remove();s.preview=miniNote(s.mini,n,s.offset,span);
     const y=(topPitch-n.midi+1)*row;
     if(y<$('scroll').scrollTop+row||y>$('scroll').scrollTop+$('scroll').clientHeight-25)$('scroll').scrollTop=y-$('scroll').clientHeight/2;
   }
@@ -558,7 +572,6 @@ async function start(kind){
   if(session||drag||scrubbing)return;
   if(kind!=='live'){$('options').hidden=true;$('setup').setAttribute('aria-expanded','false');}
   for(const source of sounds)source.stop();
-  if(kind==='record'&&!project.overdub&&track().notes.length&&project.tracks.length>=12){status('Select an empty track or delete a track to record another layer.');return;}
   const s=session={kind,end:length(),offset:kind==='live'?0:positionBeat,take:[],drawn:0,cycle:0,index:0,repeat:kind==='play'&&project.loop};
   controls();
   try{
@@ -574,11 +587,6 @@ async function start(kind){
       s.analyser.fftSize=ctx.sampleRate>60000?8192:4096;
       s.source.connect(s.analyser);s.samples=new Float32Array(s.analyser.fftSize);s.tracker=new VoiceTracker();
       if(kind==='record'){
-        s.before=structuredClone(project);
-        if(!project.overdub&&track().notes.length){
-          const t=makeTrack(track().sound);t.octave=track().octave;
-          project.index=project.tracks.push(t)-1;
-        }
         selected=null;region=null;render(true);
       }
     }
@@ -600,24 +608,21 @@ function stop(message){
   release();s.stream?.getTracks().forEach(t=>t.stop());s.source?.disconnect();
   for(const source of sounds){try{source.stop();}catch{}}
   sounds.clear();s.mix?.forEach(g=>g.disconnect());
-  if(s.before){
+  if(s.kind==='record'&&s.mini){
     positionBeat=s.offset;
-    project=s.before;
     if(s.take.length){
       remember();
-      if(!project.overdub&&track().notes.length){
-        const t=makeTrack(track().sound);t.octave=track().octave;
-        project.index=project.tracks.push(t)-1;
-      }
-      const id=crypto.randomUUID();
-      for(const n of s.take)n.region=id;
-      track().notes.push(...s.take);save();
-      status(project.overdub?'Overdub saved. Press R to add another harmony.':s.take.length+' notes recorded. Sing again for another layer or choose a new instrument.');
+      region=crypto.randomUUID();
+      positionBeat=appendTake(track(),s.take,region,s.offset,(ctx.currentTime-s.zero)/beatSeconds(),length(),project);
+      save();
+      status(project.overdub?'Overdub saved. Press R to sing another part from the same start.':
+        'Region saved on '+track().name+'. Press R to continue or click an empty spot to record there.');
     }else status('No clear notes captured. Try a lower noise gate or move closer to the mic.');
   }else status('Stopped. Your tracks are ready.');
   if(message)status(message);
   $('pitch').textContent='—';$('level').value=0;
   render(!!s.take.length);
+  if(s.take.length)paint(positionBeat,true);
 }
 listen('record',()=>{
   if(session?.kind==='play')stop();
@@ -669,7 +674,7 @@ function resizeRoll(){
   root.style.setProperty('--bar',bar()*width+'px');
   root.style.setProperty('--tick',project.grid*width+'px');
   root.querySelectorAll('.vruler b').forEach((b,i)=>b.style.left=gutter+5+i*bar()*width+'px');
-  const notes=session?.before?[...track().notes,...session.take]:track().notes;
+  const notes=session?.kind==='record'?[...track().notes,...session.take]:track().notes;
   root.querySelectorAll('.vblock').forEach((el,i)=>{if(notes[i])position(el,notes[i]);});
   paint(positionBeat);
 }

@@ -91,7 +91,7 @@
             <button id="vhome" title="Go to beginning (Return)" aria-label="Go to beginning"><svg><use href="#i-reset"/></svg></button>
             <button id="vstop" title="Stop (Space)" aria-label="Stop">■</button>
             <button id="vplay" title="Play / stop (Space)" aria-label="Play"><svg><use href="#i-play"/></svg></button>
-            <button id="vrecord" title="Record / finish (R)" aria-label="Record layer"><span></span></button>
+            <button id="vrecord" title="Record / finish (R)" aria-label="Record on selected track"><span></span></button>
           </div>
           <div class="vrow vsettings">
           <div>Bar · Beat<strong id="vclock">1.1</strong></div>
@@ -112,7 +112,7 @@
           <button id="vadd">＋ Track</button><button id="vduplicate">Duplicate</button><button id="vdelete" title="Select a track header and press Backspace">Delete track</button>
           <button id="vundo" title="Undo (⌘Z)">Undo</button><button id="vredo" title="Redo (⇧⌘Z)">Redo</button>
           <span class="vspacer"></span>
-          <div class="vswitch"><label title="Record another part on the selected track (O)"><input type="checkbox" id="voverdub">Overdub</label></div>
+          <div class="vswitch"><label title="Return to the take start for another harmony (O)"><input type="checkbox" id="voverdub">Overdub</label></div>
           <button id="vedit" aria-controls="veditor" aria-expanded="true" title="Piano roll (E)">Piano roll</button>
           <button id="vsetup" aria-controls="voptions" aria-expanded="false">Voice &amp; MIDI</button>
         </div>
@@ -137,7 +137,7 @@
           </div>
         </div>
         <div class="vrow vinfo"><meter id="vlevel" min="0" max="1" value="0" aria-label="Mic level"></meter><strong id="vpitch">—</strong>
-          <div id="vstatus" role="status">R records a new layer. Turn on Overdub to sing harmonies on the same track. Use headphones.</div>
+          <div id="vstatus" role="status">Click an empty spot and press R to record on that track. Overdub returns to the start of each take.</div>
           <span class="vspacer"></span><span><kbd>Space</kbd> Play / stop　<kbd>R</kbd> Record　<kbd>↵</kbd> Start　<kbd>,</kbd> <kbd>.</kbd> Skip bar</span>
         </div>
         <div id="veditor">

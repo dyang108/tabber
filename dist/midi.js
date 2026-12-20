@@ -28,19 +28,20 @@ export class VoiceTracker {
   push(frame,time,settings) {
     const p=frame.frequency ? 69+12*Math.log2(frame.frequency/440) : NaN;
     const active=this.current;
+    const hold=(settings.hold??145)/1000;
     if(!Number.isFinite(p)||p<32||p>96) {
       this.candidate=null;
-      if(active && time-this.last>.085) return this.finish(this.last+.025);
+      if(active && time-this.last>Math.max(.085,hold)) return this.finish(this.last+.025);
       return {};
     }
-    const onset=time-this.last>.065 || (frame.rms>this.level*2.6 && frame.rms>.02);
+    const onset=time-this.last>Math.max(.085,hold) || (frame.rms>this.level*3 && frame.rms>Math.max(.02,(active?.peak??0)*.75));
     this.last=time; this.level=frame.rms;
     let midi=Math.round(p);
     if(settings.correction && !pitchInKey(midi,settings.key)) {
       const near=midi+Math.sign(p-midi);
       if(pitchInKey(near,settings.key) && Math.abs(p-midi)>.5-settings.correction*.005) midi=near;
     }
-    if(active && !onset && Math.abs(p-active.midi)<.52+settings.smoothing*.0035) midi=active.midi;
+    if(active && !onset && Math.abs(p-active.midi)<.52+settings.smoothing*.005) midi=active.midi;
     if(active && midi===active.midi && !(onset && time-active.start>.16)) {
       this.candidate=null;
       active.peak=Math.max(active.peak,frame.rms);
@@ -54,7 +55,7 @@ export class VoiceTracker {
     if(this.candidate?.midi!==midi) this.candidate={start:time,midi,peak:frame.rms,bends:[]};
     const n=this.candidate;
     n.peak=Math.max(n.peak,frame.rms);
-    if(active?.midi!==midi && time-n.start<(active ? .025+settings.smoothing*.00065 : .025)) return {};
+    if(active?.midi!==midi && time-n.start<(active ? hold : Math.min(.055,hold))) return {};
     const result=this.finish(n.start);
     this.current=n;
     return {...result,start:n};

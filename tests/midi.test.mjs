@@ -47,3 +47,22 @@ test('type 1 export keeps distinct parts, offbeat starts, transposition, velocit
   }
   assert.equal(pos,file.length);
 });
+
+test('hold bridges a brief dropout and pitch wobble but preserves deliberate change timing',()=>{
+  const t=new VoiceTracker(),events=[];
+  for(let i=0;i<40;i++){
+    const input=i>=10&&i<15?{}:frame(i>=25?64:i>=16&&i<22?62:60);
+    events.push(t.push(input,i*.02,settings));
+  }
+  const starts=events.filter(e=>e.start).map(e=>[e.start.midi,e.start.start]);
+  assert.deepEqual(starts,[[60,0],[64,.5]]);
+  assert.equal(events.find(e=>e.end).end.end,.5);
+});
+test('short hold responds to quick runs',()=>{
+  const t=new VoiceTracker(),notes=[];
+  for(let i=0;i<15;i++){
+    const e=t.push(frame(60+2*Math.floor(i/5)),i*.02,{...settings,hold:40});
+    if(e.start)notes.push(e.start.midi);
+  }
+  assert.deepEqual(notes,[60,62,64]);
+});

@@ -62,9 +62,9 @@
 #vhead{z-index:7}
 #vhead:before{content:'';display:block;position:sticky;top:1px;width:14px;height:22px;margin-left:-6px;clip-path:polygon(0 0,100% 0,100% 65%,50% 100%,0 65%);background:inherit}
 #voice:has(#vrecord[aria-pressed=true]) #vhead{background:#ff6268}
-.vtrack{height:98px;background:#ffffff04}
+.vtrack{height:var(--height);background:#ffffff04}
 .vtrack.chosen{background:#ffffff0b}
-.vtrack .vrow{height:97px;padding:8px 12px;border-left:4px solid var(--color);cursor:pointer;display:grid;grid-template-columns:28px 28px 1fr 76px;gap:4px}
+.vtrack .vrow{height:calc(var(--height) - 1px);align-content:center;padding:8px 12px;border-left:4px solid var(--color);cursor:pointer;display:grid;grid-template-columns:28px 28px 1fr 76px;gap:4px}
 .vtrack.chosen .vrow{background:#484f5c}
 #voice .vtrack button{padding:2px 0;background:#252a32;font-weight:600}
 #voice .vtrack .vchoose{color:var(--color);grid-row:1}
@@ -78,9 +78,15 @@
 #voice .vvol input{flex:1}
 #voice button.mute[aria-pressed=true]{background:#4c98de}
 #voice button.solo[aria-pressed=true]{background:#ffd665;color:#222}
-.vmini{position:relative;height:87px;overflow:hidden;cursor:pointer;border-radius:5px}
-.vmini:has(i){background-color:color-mix(in srgb,var(--color) 34%,#142834);box-shadow:inset 0 0 0 1px var(--color)}
-.vmini:has(i):before{content:attr(data-name);display:block;background:var(--color);color:#19252e;padding:1px 9px;font-size:12px;font-weight:600}
+.vmini{position:relative;height:calc(var(--height) - 11px);cursor:pointer;border-radius:5px}
+.vregion{background-color:color-mix(in srgb,var(--color) 34%,#142834);box-shadow:inset 0 0 0 1px var(--color)}
+.vregion:before{content:attr(data-name);display:block;background:var(--color);color:#19252e;padding:1px 9px;font-size:12px;font-weight:600}
+.vregion{position:absolute;min-width:7px;border-radius:5px;touch-action:none;user-select:none;cursor:grab;overflow:hidden}
+.vregion:before{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vregion[aria-pressed=true]{outline:2px solid white;outline-offset:-2px;z-index:1}
+.vregion.moving{opacity:.85;cursor:grabbing;z-index:2}
+.vregion.recording{--color:#ff858a;cursor:default}
+.vmini.target{outline:1px dashed #fff9}
 .vmini.quiet{filter:grayscale(1);opacity:.6}
 .vmini:empty:after{content:attr(data-hint);position:absolute;top:34px;left:22px;color:var(--color)}
 .vmini i,.vblock{position:absolute;background:var(--color);border-radius:3px}

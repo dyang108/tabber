@@ -109,25 +109,27 @@
           <button id="vexport"><svg><use href="#i-down"/></svg>Export MIDI</button>
         </div>
         <div class="vrow vtools">
-          <button id="vadd">＋ Track</button><button id="vduplicate">Duplicate</button><button id="vdelete">Delete track</button>
+          <button id="vadd">＋ Track</button><button id="vduplicate">Duplicate</button><button id="vdelete" title="Select a track header and press Backspace">Delete track</button>
           <button id="vundo" title="Undo (⌘Z)">Undo</button><button id="vredo" title="Redo (⇧⌘Z)">Redo</button>
           <span class="vspacer"></span>
+          <div class="vswitch"><label title="Record another part on the selected track (O)"><input type="checkbox" id="voverdub">Overdub</label></div>
           <button id="vedit" aria-controls="veditor" aria-expanded="true" title="Piano roll (E)">Piano roll</button>
           <button id="vsetup" aria-controls="voptions" aria-expanded="false">Voice &amp; MIDI</button>
         </div>
         <div class="voptions" id="voptions" hidden><h3>Voice settings</h3>
           <div class="vrow"><label>Key correction <output id="vcorrectionOut"></output><input id="vcorrection" type="range"></label>
           <label>Quantize <output id="vquantizeOut"></output><input id="vquantize" type="range"></label>
+          <label>Note hold <output id="vholdOut"></output><input id="vhold" type="range" min="30" max="300" step="5"></label>
           <label>Vibrato smoothing <output id="vsmoothingOut"></output><input id="vsmoothing" type="range"></label>
           <label>Noise gate <output id="vgateOut"></output><input id="vgate" type="range" min="-60" max="-20"></label>
           <label><input id="vbends" type="checkbox"> Pitch bends</label></div>
-          <p>Settings apply to new takes. Bass sounds shift down automatically. Drum kits map low, middle and high sung notes to kick, snare and hi-hat.</p>
+          <p>Note hold sets how long a new pitch must last before it becomes a note. Lower it for fast runs. Settings apply to new takes. Bass sounds shift down automatically. Drum kits map low, middle and high sung notes to kick, snare and hi-hat.</p>
           <h3>Live MIDI to Logic</h3>
           <div class="vrow"><button class="writer-secondary" id="vconnect">Find MIDI outputs</button><select id="vport" aria-label="Live MIDI output"><option value="">Live MIDI off</option></select><button id="vlive" class="writer-secondary">Sing live</button></div>
           <p id="vmidi" role="status">In Logic Pro, enable Settings → MIDI → Inputs → Logic Pro Virtual In. Select that output here, arm a software instrument in Logic and choose Sing live. Use a ±2 semitone bend range.</p>
           <p>For file transfer, drag the downloaded .mid from Finder into Logic’s Tracks area. Export all includes every nonempty track, even muted ones. Choose the final sounds in Logic.</p>
 </div>
-        <div id="varrange">
+        <div id="varrange" tabindex="-1">
           <div id="vcanvas">
             <div class="vrow vscale"><strong>Tracks</strong><div id="vruler" title="Click or drag to seek"></div></div>
             <div id="vtracks"></div>
@@ -135,7 +137,7 @@
           </div>
         </div>
         <div class="vrow vinfo"><meter id="vlevel" min="0" max="1" value="0" aria-label="Mic level"></meter><strong id="vpitch">—</strong>
-          <div id="vstatus" role="status">Press R to sing a layer. Use headphones to keep backing tracks out of the mic.</div>
+          <div id="vstatus" role="status">R records a new layer. Turn on Overdub to sing harmonies on the same track. Use headphones.</div>
           <span class="vspacer"></span><span><kbd>Space</kbd> Play / stop　<kbd>R</kbd> Record　<kbd>↵</kbd> Start　<kbd>,</kbd> <kbd>.</kbd> Skip bar</span>
         </div>
         <div id="veditor">

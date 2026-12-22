@@ -39,9 +39,11 @@ export class VoiceTracker {
     let midi=Math.round(p);
     if(settings.correction && !pitchInKey(midi,settings.key)) {
       const near=midi+Math.sign(p-midi);
-      if(pitchInKey(near,settings.key) && Math.abs(p-midi)>.5-settings.correction*.005) midi=near;
+      if(pitchInKey(near,settings.key) && Math.abs(p-midi)>.5-settings.correction*.0035) midi=near;
     }
-    if(active && !onset && Math.abs(p-active.midi)<.52+settings.smoothing*.005) midi=active.midi;
+    // Hysteresis stabilizes both held notes and pending transitions.
+    if(active && !onset && Math.abs(p-active.midi)<.5+settings.smoothing*.004) midi=active.midi;
+    else if(this.candidate && Math.abs(p-this.candidate.midi)<.6)midi=this.candidate.midi;
     if(active && midi===active.midi && !(onset && time-active.start>.16)) {
       this.candidate=null;
       active.peak=Math.max(active.peak,frame.rms);
@@ -55,7 +57,12 @@ export class VoiceTracker {
     if(this.candidate?.midi!==midi) this.candidate={start:time,midi,peak:frame.rms,bends:[]};
     const n=this.candidate;
     n.peak=Math.max(n.peak,frame.rms);
-    if(active?.midi!==midi && time-n.start<(active ? hold : Math.min(.055,hold))) return {};
+    // Keep a longer guard for ambiguous slides. A clear new pitch can
+    // lock sooner without backdating the MIDI signal sent to the port.
+    const clear=frame.confidence>=.87 && Math.abs(p-midi)<.38;
+    const wait=!active ? (clear ? .018 : .032) :
+      clear ? hold*(Math.abs(active.midi-midi)>1 ? .28 : .46) : hold;
+    if(active?.midi!==midi && time-n.start<wait) return {};
     const result=this.finish(n.start);
     this.current=n;
     return {...result,start:n};

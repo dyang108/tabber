@@ -279,15 +279,17 @@ function miniNote(mini,n,start=0,span=length()){
   return el;
 }
 function controls(){
-  const busy=!!session, recording=session?.kind==='record',live=session?.kind==='live';
+  const busy=!!session, recording=session?.kind==='record',live=session?.kind==='live'||session?.kind==='check';
+  $('check').disabled=busy&&session.kind!=='check';
+  $('check').textContent=session?.kind==='check'?'Stop check':'Check mic';
   $('play').setAttribute('aria-pressed',String(session?.kind==='play'));
   $('record').setAttribute('aria-pressed',String(recording));
   $('record').setAttribute('aria-label',recording?'Finish take':'Record on '+track().name);
   $('home').disabled=recording||live;
   $('stop').disabled=!busy;
   $('record').disabled=live;
-  $('live').textContent=live?'Stop live':'Sing live';
-  $('live').disabled=(!port||busy)&&!live;
+  $('live').textContent=session?.kind==='live'?'Stop live':'Sing live';
+  $('live').disabled=(!port||busy)&&session?.kind!=='live';
   for(const id of [...fields,'port','connect','delete','note'])$(id).disabled=busy;
   if(session?.kind==='play')$('loop').disabled=$('click').disabled=false;
   for(const id of ['add','duplicate'])$(id).disabled=busy||project.tracks.length>=12;
@@ -505,7 +507,7 @@ function processVoice(s,event){
       s.take.push(n);
     }
   }
-  if(event.start&&port){
+  if(event.start&&port&&s.kind!=='check'){
     liveNote=pitch(track(),{midi:mapped(event.start.midi)});
     send([144,liveNote,velocity(event.start.peak)]);
   }
@@ -522,7 +524,7 @@ function extendRecording(s,beat){
 }
 function tick(s){
   if(session!==s)return;
-  const elapsed=ctx.currentTime-s.zero,beat=elapsed/beatSeconds(),live=s.kind==='live';
+  const elapsed=ctx.currentTime-s.zero,beat=elapsed/beatSeconds(),live=s.kind==='live'||s.kind==='check';
   if(ctx.state!=='running'){stop('Audio interrupted.');return;}
   if(!live){
     if(s.kind==='record')extendRecording(s,beat+.25);
@@ -541,28 +543,48 @@ function tick(s){
   }
   s.analyser.getFloatTimeDomainData(s.samples);
   const frame=detectPitch(s.samples,ctx.sampleRate,10**(project.gate/20),true);
-  $('level').value=Math.min(1,frame.rms*6);
+
   const time=Math.max(s.offset*beatSeconds(),elapsed-s.samples.length/ctx.sampleRate/2);
   processVoice(s,s.tracker.push(frame,time,project));
   const current=s.tracker.current;
-  $('pitch').textContent=current?noteName(pitch(track(),{midi:mapped(current.midi)})):'—';
+  // Report the uncorrected input separately from the assigned instrument.
+  // Limit text changes so a singer can read the tuner between notes.
+  if(s.readout==null || elapsed-s.readout>=.08 || current!==s.displayNote){
+    s.displayNote=current;
+    s.readout=elapsed;
+    const db=Math.round(20*Math.log10(Math.max(.0001,frame.rms)));
+    $('level').value=Math.max(0,(db+60)/60);
+    $('tuning').hidden=false;
+    const cents=frame.cents;
+    const input=frame.midi!=null ? noteName(frame.midi)+' '+(cents>0?'+':'')+cents+'¢' :
+      db<project.gate?'Below gate':'No clear pitch';
+    $('tuning').textContent=db+' dB · '+input;
+    $('pitch').textContent=current?'→ '+noteName(pitch(track(),{midi:mapped(current.midi)})):'—';
+  }
   if(live)return;
   // Grow the recording strip from the punch-in point while keeping note positions absolute.
   const span=length()-s.offset;
   s.mini.style.clipPath='inset(0 '+(length()-beat)/span*100+'% 0 0)';
   if(s.drawn!==s.take.length){
-    s.drawn=s.take.length;
-    s.mini.querySelectorAll('i').forEach(el=>el.remove());
-    s.take.forEach(n=>miniNote(s.mini,n,s.offset,span));
-    for(const el of $('roll').querySelectorAll('.vblock'))el.remove();
-    track().notes.forEach(n=>block(n));s.take.forEach(n=>block(n));s.active=null;
+    s.preview?.remove();s.active?.remove();s.preview=s.active=null;
+    if(s.drawn<0){
+      // The timeline grew or quantization shortened a prior note.
+      s.mini.querySelectorAll('i').forEach(el=>el.remove());
+      $('roll').querySelectorAll('.vblock').forEach(el=>el.remove());
+      track().notes.forEach(n=>block(n));
+      s.drawn=0;
+    }
+    while(s.drawn<s.take.length){
+      const note=s.take[s.drawn++];
+      miniNote(s.mini,note,s.offset,span);block(note);
+    }
   }
-  if(!current&&s.preview){s.preview.remove();s.preview=null;s.active=null;}
   if(current){
     const n=recordedNote({...current,end:time},project,length());n.midi=mapped(n.midi);
     if(!s.active){block(n);s.active=$('roll').lastElementChild;}
     position(s.active,n);
-    s.preview?.remove();s.preview=miniNote(s.mini,n,s.offset,span);
+    if(!s.preview)s.preview=miniNote(s.mini,n,s.offset,span);
+    else s.preview.style.width=n.duration/span*100+'%';
     const y=(topPitch-n.midi+1)*row;
     if(y<$('scroll').scrollTop+row||y>$('scroll').scrollTop+$('scroll').clientHeight-25)$('scroll').scrollTop=y-$('scroll').clientHeight/2;
   }
@@ -574,7 +596,7 @@ async function start(kind){
   const target=kind==='record'&&project.overdub?
     overdubTarget(track(),selected?regionOf(selected):region,positionBeat):null;
   const offset=target&&(positionBeat<target.cue||positionBeat>=target.end)?target.cue:positionBeat;
-  const s=session={kind,originalBars:project.bars,target:target?.id,end:length(),offset:kind==='live'?0:offset,take:[],drawn:0,cycle:0,index:0,repeat:kind==='play'&&project.loop};
+  const s=session={kind,originalBars:project.bars,target:target?.id,end:length(),offset:kind==='live'||kind==='check'?0:offset,take:[],drawn:0,cycle:0,index:0,repeat:kind==='play'&&project.loop};
   controls();
   try{
     await audio();if(session!==s)return;
@@ -586,8 +608,14 @@ async function start(kind){
       s.stream=stream;
       stream.getTracks().forEach(t=>t.onended=()=>{if(session===s)stop('Microphone disconnected.');});
       s.source=ctx.createMediaStreamSource(stream);s.analyser=ctx.createAnalyser();
-      s.analyser.fftSize=ctx.sampleRate>60000?8192:4096;
-      s.source.connect(s.analyser);s.samples=new Float32Array(s.analyser.fftSize);s.tracker=new VoiceTracker();
+      // About 43 ms at 48 kHz, enough for two periods of a low sung note.
+      s.analyser.fftSize=2**Math.round(Math.log2(ctx.sampleRate*.044));
+      // Reduce mic rumble and high-frequency hiss before pitch estimation.
+      const low=ctx.createBiquadFilter(),high=ctx.createBiquadFilter();
+      low.type='highpass';low.frequency.value=48;
+      high.type='lowpass';high.frequency.value=2800;
+      s.source.connect(low).connect(high).connect(s.analyser);
+      s.samples=new Float32Array(s.analyser.fftSize);s.tracker=new VoiceTracker();
       if(kind==='record'){
         selected=null;region=null;render(true);paint(s.offset,true);
       }
@@ -596,9 +624,9 @@ async function start(kind){
     s.queue=project.tracks.flatMap((t,i)=>t.notes.map(n=>({n,i}))).sort((a,b)=>a.n.beat-b.n.beat);
     const lead=kind==='record'&&project.count?bar():0;
     s.lead=lead;
-    s.zero=ctx.currentTime+.06+(lead-s.offset)*beatSeconds();s.nextClick=Math.ceil(s.offset)-lead;
-    status(kind==='play'?'Playing your arrangement.':kind==='live'?'Live MIDI on channel 1. Record on the armed track in Logic.':lead?'Count-in · start singing on beat one.':'Sing now · recording one pass.');
-    tick(s);s.timer=setInterval(()=>tick(s),22);
+    s.zero=ctx.currentTime+(kind==='play'||lead ? .06 : 0)+(lead-s.offset)*beatSeconds();s.nextClick=Math.ceil(s.offset)-lead;
+    status(kind==='check'?'Sing one note. The arrow shows the MIDI note after correction and instrument settings.':kind==='play'?'Playing your arrangement.':kind==='live'?'Live MIDI on channel 1. Record on the armed track in Logic.':lead?'Count-in · start singing on beat one.':'Sing now · recording one pass.');
+    tick(s);s.timer=setInterval(()=>tick(s),s.analyser?10:22);
   }catch(error){
     if(session===s)stop(error.name==='NotAllowedError'?'Microphone access denied. Allow access in browser settings and try again.':error.message);
   }
@@ -629,7 +657,7 @@ function stop(message){
     }else status('No clear notes captured. Try a lower noise gate or move closer to the mic.');
   }else status('Stopped. Your tracks are ready.');
   if(message)status(message);
-  $('pitch').textContent='—';$('level').value=0;
+  $('pitch').textContent='—';$('level').value=0;$('tuning').hidden=true;
   render(!!s.take.length);
   if(s.take.length)paint(positionBeat,true);
 }
@@ -638,6 +666,7 @@ listen('record',()=>{
   if(session)stop();else start('record');
 });
 listen('play',()=>session?stop():start('play'));
+listen('check',()=>session?stop():start('check'));
 listen('live',()=>session?stop():start('live'));
 function ports(){
   const outputs=[...access.outputs.values()].filter(p=>p.state==='connected');

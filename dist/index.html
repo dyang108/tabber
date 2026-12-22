@@ -123,7 +123,7 @@
           <label>Vibrato smoothing <output id="vsmoothingOut"></output><input id="vsmoothing" type="range"></label>
           <label>Noise gate <output id="vgateOut"></output><input id="vgate" type="range" min="-60" max="-20"></label>
           <label><input id="vbends" type="checkbox"> Pitch bends</label></div>
-          <p>Note hold sets how long a new pitch must last before it becomes a note. Lower it for fast runs. Settings apply to new takes. Bass sounds shift down automatically. Drum kits map low, middle and high sung notes to kick, snare and hi-hat.</p>
+          <p>Note hold filters pitch fluctuations. Clear notes respond faster. Lower it for fast runs. Check mic shows your sung pitch before key correction. Negative cents are flat and positive cents are sharp. Settings apply to new takes. Bass sounds shift down automatically. Drum kits map low, middle and high sung notes to kick, snare and hi-hat.</p>
           <h3>Live MIDI to Logic</h3>
           <div class="vrow"><button class="writer-secondary" id="vconnect">Find MIDI outputs</button><select id="vport" aria-label="Live MIDI output"><option value="">Live MIDI off</option></select><button id="vlive" class="writer-secondary">Sing live</button></div>
           <p id="vmidi" role="status">In Logic Pro, enable Settings → MIDI → Inputs → Logic Pro Virtual In. Select that output here, arm a software instrument in Logic and choose Sing live. Use a ±2 semitone bend range.</p>
@@ -136,7 +136,7 @@
             <div id="vhead" aria-hidden="true"></div>
           </div>
         </div>
-        <div class="vrow vinfo"><meter id="vlevel" min="0" max="1" value="0" aria-label="Mic level"></meter><strong id="vpitch">—</strong>
+        <div class="vrow vinfo"><button id="vcheck" title="Check your voice without recording or sending MIDI">Check mic</button><meter id="vlevel" min="0" max="1" value="0" aria-label="Mic level"></meter><output id="vtuning" hidden title="Microphone level and sung pitch before correction"></output><strong id="vpitch" title="Instrument output">—</strong>
           <div id="vstatus" role="status">Press R to record past the last bar. Select a region and turn on Overdub to layer harmonies into it.</div>
           <span class="vspacer"></span><span><kbd>Space</kbd> Play / stop　<kbd>R</kbd> Record　<kbd>↵</kbd> Start　<kbd>,</kbd> <kbd>.</kbd> Skip bar</span>
         </div>

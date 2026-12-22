@@ -47,9 +47,25 @@ export function detectPitch(input, sampleRate, floor = .008, voice = false) {
     sum += value; diff[lag] = sum ? value * lag / sum : 1;
   }
   let lag = minLag;
-  while (lag < maxLag && diff[lag] >= .16) lag++;
+  const threshold = voice ? .22 : .16;
+  while (lag < maxLag && diff[lag] >= threshold) lag++;
   if (lag === maxLag) return { rms, midi: null };
   while (lag + 1 <= maxLag && diff[lag + 1] < diff[lag]) lag++;
+  // Strong upper partials can give YIN an early minimum at half or
+  // one third of the vocal period. Require a much cleaner longer match.
+  if (voice && rate/lag < 900 && diff[lag] > .025 && lag < maxLag) {
+    // Estimate the valley between samples so off-grid high notes are
+    // not mistaken for octave errors just because their periods are short.
+    const curve=diff[lag-1]+diff[lag+1]-2*diff[lag];
+    const residual=curve>0 ? diff[lag]-(diff[lag+1]-diff[lag-1])**2/(8*curve) : diff[lag];
+    for (const multiple of [2,3]) {
+      const target=lag*multiple;
+      if (target+2>maxLag || rate/target<50) break;
+      let best=target;
+      for(let j=target-2;j<=target+2;j++)if(diff[j]<diff[best])best=j;
+      if(residual>.025 && diff[best]<residual*.28){lag=best;break;}
+    }
+  }
   const left = diff[lag - 1], center = diff[lag], right = diff[Math.min(lag + 1, maxLag)];
   const denominator = 2 * (2 * center - right - left);
   const refined = lag + (denominator ? (right - left) / denominator : 0);

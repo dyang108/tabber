@@ -165,3 +165,8 @@
   .vswitch{justify-content:center}
 }
 .vregion.recording{z-index:2;opacity:.8;pointer-events:none}
+#voice #vcheck{padding:3px 8px}
+#vtuning,#vpitch{width:auto;font:12px var(--mono);white-space:nowrap}
+#vtuning{color:#f4f6fc}
+.vinfo:has(#vtuning:not([hidden])) span{display:none}
+.vinfo:has(#vtuning:not([hidden])) #vstatus{flex:1;min-width:200px}
